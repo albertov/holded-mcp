@@ -1,10 +1,15 @@
 use pdfium_render::prelude::*;
 use thiserror::Error;
 
+const COMPILED_PDFIUM_LIB_PATH: Option<&str> = option_env!("HOLDED_PDFIUM_LIB_PATH");
+
 #[derive(Error, Debug)]
 pub enum PdfErrorWrapper {
     #[error("Pdfium error: {0}")]
     Pdfium(#[from] PdfiumError),
+
+    #[error("Failed to bind Pdfium using configured library paths: {details}")]
+    PdfiumConfiguredPaths { details: String },
 
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
@@ -16,8 +21,53 @@ pub enum PdfErrorWrapper {
     InvalidPdf,
 }
 
+fn configured_pdfium_library_paths() -> Vec<String> {
+    let mut paths = Vec::new();
+
+    if let Some(path) = std::env::var_os("PDFIUM_LIB_PATH") {
+        let path = path.to_string_lossy().trim().to_string();
+        if !path.is_empty() {
+            paths.push(path);
+        }
+    }
+
+    if let Some(path) = COMPILED_PDFIUM_LIB_PATH {
+        let path = path.trim().to_string();
+        if !path.is_empty() && !paths.iter().any(|existing| existing == &path) {
+            paths.push(path);
+        }
+    }
+
+    paths
+}
+
 fn init_pdfium() -> Result<Pdfium, PdfErrorWrapper> {
-    let bindings = Pdfium::bind_to_system_library().map_err(PdfErrorWrapper::Pdfium)?;
+    let configured_paths = configured_pdfium_library_paths();
+
+    let bindings = if configured_paths.is_empty() {
+        Pdfium::bind_to_system_library().map_err(PdfErrorWrapper::Pdfium)?
+    } else {
+        let mut attempts = Vec::with_capacity(configured_paths.len());
+        let mut bindings = None;
+
+        for path in configured_paths {
+            let library_path = Pdfium::pdfium_platform_library_name_at_path(&path);
+            match Pdfium::bind_to_library(&library_path) {
+                Ok(value) => {
+                    bindings = Some(value);
+                    break;
+                }
+                Err(error) => {
+                    attempts.push(format!("{} ({})", library_path.display(), error));
+                }
+            }
+        }
+
+        bindings.ok_or_else(|| PdfErrorWrapper::PdfiumConfiguredPaths {
+            details: attempts.join("; "),
+        })?
+    };
+
     Ok(Pdfium::new(bindings))
 }
 

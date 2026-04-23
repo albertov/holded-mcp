@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use base64::Engine;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::model::{
-    CallToolRequestParam, GetPromptResult, Implementation, InitializeResult, PaginatedRequestParam,
-    ServerCapabilities, ToolsCapability,
+    CallToolRequestParam, CallToolResult, Content, GetPromptResult, Implementation,
+    InitializeResult, PaginatedRequestParam, ServerCapabilities, ToolsCapability,
 };
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, tool};
@@ -194,24 +195,29 @@ impl ServerHandler for HoldedMcp {
 
 impl HoldedMcp {
     #[tool(name = "begin_invoice_upload", description = "Read a PDF invoice and render pages as images for analysis", vis = pub)]
-    pub async fn begin_invoice_upload(&self, #[tool(param)] pdf_path: String) -> String {
-        match self.begin_invoice_upload_impl(&pdf_path).await {
-            Ok(s) => s,
-            Err(e) => serde_json::json!({ "error": e }).to_string(),
-        }
+    pub async fn begin_invoice_upload(
+        &self,
+        #[tool(param)] pdf_path: String,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        self.begin_invoice_upload_impl(&pdf_path).await
     }
 
-    async fn begin_invoice_upload_impl(&self, pdf_path: &str) -> Result<String, String> {
-        let pdf_bytes = std::fs::read(pdf_path)
-            .map_err(|e| format!("Failed to read file '{}': {}", pdf_path, e))?;
+    async fn begin_invoice_upload_impl(
+        &self,
+        pdf_path: &str,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        let pdf_bytes = std::fs::read(pdf_path).map_err(|e| {
+            rmcp::Error::invalid_params(format!("Failed to read file '{}': {}", pdf_path, e), None)
+        })?;
 
         if !pdf_bytes.starts_with(b"%PDF") {
-            return Err("File is not a valid PDF".to_string());
+            return Err(rmcp::Error::invalid_params("File is not a valid PDF", None));
         }
 
         let uuid = uuid::Uuid::new_v4();
-        let pages = crate::pdf::render_pdf_to_png(&pdf_bytes, 300)
-            .map_err(|e| format!("Failed to render PDF: {}", e))?;
+        let pages = crate::pdf::render_pdf_to_png(&pdf_bytes, 300).map_err(|e| {
+            rmcp::Error::invalid_params(format!("Failed to render PDF: {}", e), None)
+        })?;
 
         let page_count = pages.len();
 
@@ -228,11 +234,21 @@ impl HoldedMcp {
             );
         }
 
-        Ok(serde_json::json!({
+        let metadata = serde_json::json!({
             "uuid": uuid.to_string(),
             "pages": page_count,
         })
-        .to_string())
+        .to_string();
+
+        let mut content = Vec::with_capacity(page_count + 1);
+        content.push(Content::text(metadata));
+
+        for page_png in pages {
+            let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
+            content.push(Content::image(base64_png, "image/png"));
+        }
+
+        Ok(CallToolResult::success(content))
     }
 
     #[tool(name = "finish_invoice_upload", description = "Complete invoice upload with extracted data", vis = pub)]
@@ -301,7 +317,7 @@ impl HoldedMcp {
         };
 
         let new_doc = NewDocument {
-            contact_id: contact.id.clone(),
+            contact_id: contact.id.clone().unwrap_or_default(),
             date: date_ts,
             due_date: due_date_ts,
             notes: params.notes.clone(),

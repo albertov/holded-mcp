@@ -1,5 +1,6 @@
 use holded_mcp::holded::client::HoldedClient;
 use holded_mcp::server::HoldedMcp;
+use lopdf::{Document, Stream, dictionary};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -14,6 +15,105 @@ fn client_for_server(server: &MockServer) -> HoldedClient {
 
 fn sample_pdf_bytes() -> Vec<u8> {
     vec![0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34]
+}
+
+fn sample_renderable_pdf_bytes(page_count: usize) -> Vec<u8> {
+    assert!(page_count > 0, "page_count must be greater than zero");
+
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let catalog_id = doc.new_object_id();
+
+    let mut kids = Vec::with_capacity(page_count);
+
+    for _ in 0..page_count {
+        let content_id = doc.add_object(Stream::new(dictionary! {}, Vec::new()));
+        let page_id = doc.new_object_id();
+
+        let page = dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "Contents" => content_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        };
+
+        doc.objects.insert(page_id, page.into());
+        kids.push(page_id.into());
+    }
+
+    let pages = dictionary! {
+        "Type" => "Pages",
+        "Kids" => kids,
+        "Count" => i64::try_from(page_count).expect("page_count should fit in i64"),
+    };
+    doc.objects.insert(pages_id, pages.into());
+
+    let catalog = dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    };
+    doc.objects.insert(catalog_id, catalog.into());
+    doc.trailer.set("Root", catalog_id);
+
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes)
+        .expect("sample PDF generation should succeed");
+    bytes
+}
+
+fn write_temp_pdf_file(pdf_bytes: &[u8]) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("holded-mcp-test-{}.pdf", uuid::Uuid::new_v4()));
+    std::fs::write(&path, pdf_bytes).expect("temporary PDF write should succeed");
+    path
+}
+
+fn assert_begin_upload_result(result: rmcp::model::CallToolResult, expected_pages: usize) {
+    assert_eq!(result.is_error, Some(false), "begin upload should succeed");
+
+    let metadata_text = result
+        .content
+        .first()
+        .and_then(|c| c.as_text())
+        .expect("first content block should be JSON text");
+
+    let metadata: serde_json::Value =
+        serde_json::from_str(&metadata_text.text).expect("metadata text should be valid JSON");
+
+    assert!(
+        metadata
+            .get("uuid")
+            .and_then(serde_json::Value::as_str)
+            .is_some(),
+        "metadata should include uuid"
+    );
+    assert_eq!(
+        metadata.get("pages").and_then(serde_json::Value::as_u64),
+        Some(u64::try_from(expected_pages).expect("expected_pages should fit in u64")),
+        "metadata pages should match PDF page count"
+    );
+
+    assert_eq!(
+        result.content.len(),
+        expected_pages + 1,
+        "result should include one metadata block and one image per page"
+    );
+
+    for (index, content) in result.content.iter().skip(1).enumerate() {
+        let image = content
+            .as_image()
+            .expect("content after metadata should be image blocks");
+        assert_eq!(
+            image.mime_type,
+            "image/png",
+            "image block {} should be PNG",
+            index + 1
+        );
+        assert!(
+            !image.data.is_empty(),
+            "image block {} should include base64 data",
+            index + 1
+        );
+    }
 }
 
 // -- Helpers for pagination --
@@ -161,9 +261,29 @@ async fn test_begin_invoice_upload() {
     let client = HoldedClient::new("test".to_string());
     let mcp = HoldedMcp::new(client);
 
-    let pdf_path = env!("CARGO_MANIFEST_DIR");
-    let result = mcp.begin_invoice_upload(pdf_path.to_string()).await;
-    assert!(result.contains("error") || result.contains("uuid"));
+    let pdf_path = write_temp_pdf_file(&sample_renderable_pdf_bytes(1));
+    let result = mcp
+        .begin_invoice_upload(pdf_path.to_string_lossy().into_owned())
+        .await;
+    let _ = std::fs::remove_file(pdf_path);
+
+    let result = result.expect("begin_invoice_upload should succeed for valid PDF");
+    assert_begin_upload_result(result, 1);
+}
+
+#[tokio::test]
+async fn test_begin_invoice_upload_multi_page_pdf() {
+    let client = HoldedClient::new("test".to_string());
+    let mcp = HoldedMcp::new(client);
+
+    let pdf_path = write_temp_pdf_file(&sample_renderable_pdf_bytes(2));
+    let result = mcp
+        .begin_invoice_upload(pdf_path.to_string_lossy().into_owned())
+        .await;
+    let _ = std::fs::remove_file(pdf_path);
+
+    let result = result.expect("begin_invoice_upload should succeed for multi-page PDF");
+    assert_begin_upload_result(result, 2);
 }
 
 // -- finish_invoice_upload tests --
@@ -771,7 +891,12 @@ async fn test_upload_session_expiry() {
     let result = mcp
         .begin_invoice_upload("nonexistent.pdf".to_string())
         .await;
-    assert!(result.contains("error"));
+    let error = result.expect_err("missing PDF should return an error");
+    assert!(
+        error.to_string().contains("Failed to read file"),
+        "unexpected begin_invoice_upload error: {}",
+        error
+    );
 }
 
 // 15.17: Test field mappings end-to-end

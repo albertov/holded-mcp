@@ -49,6 +49,8 @@
             final.pdfium-binaries
           ];
 
+          PDFIUM_LIB_PATH = "${final.pdfium-binaries}/lib";
+
           cargoLock = {
             lockFile = ./Cargo.lock;
           };

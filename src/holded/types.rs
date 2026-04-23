@@ -6,15 +6,15 @@ use serde::{Deserialize, Serialize};
 #[serde(default, rename_all = "camelCase")]
 pub struct Contact {
     #[serde(rename = "_id")]
-    pub id: String,
-    pub name: String,
+    pub id: Option<String>,
+    pub name: Option<String>,
     #[serde(rename = "code")]
-    pub nif: String,
+    pub nif: Option<String>,
     #[serde(rename = "billAddress")]
     pub bill_address: Option<Address>,
     #[serde(rename = "taxOperation")]
     pub tax_operation: Option<String>,
-    pub r#type: String,
+    pub r#type: Option<String>,
     pub defaults: Option<ContactDefaults>,
 }
 

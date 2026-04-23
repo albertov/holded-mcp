@@ -130,7 +130,7 @@ impl HoldedClient {
 
     pub async fn search_contact_by_nif(&self, nif: &str) -> Option<Contact> {
         match self.all_contacts().await {
-            Ok(contacts) => contacts.into_iter().find(|c| c.nif == nif),
+            Ok(contacts) => contacts.into_iter().find(|c| c.nif.as_deref() == Some(nif)),
             Err(e) => {
                 warn!(error = %e, nif, "Failed to search contacts by NIF");
                 None
