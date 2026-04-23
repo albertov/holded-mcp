@@ -153,7 +153,7 @@
 
 ## 16. Smoke Tests (Phase 5 — stdio transport)
 
-- [ ] 16.1 Test server starts and reports all 16 tools with correct JSON schemas via MCP `initialize`
-- [ ] 16.2 Test tool call round-trip: send `calculate` via stdin JSON-RPC → correct result on stdout
-- [ ] 16.3 Test unknown tool: returns proper MCP error, doesn't crash
-- [ ] 16.4 Test graceful shutdown: SIGTERM during idle → clean exit with 0
+- [x] 16.1 Test server starts and reports all 16 tools with correct JSON schemas via MCP `initialize`
+- [x] 16.2 Test tool call round-trip: send `calculate` via stdin JSON-RPC → correct result on stdout
+- [x] 16.3 Test unknown tool: returns proper MCP error, doesn't crash
+- [x] 16.4 Test graceful shutdown: SIGTERM during idle → clean exit with 0

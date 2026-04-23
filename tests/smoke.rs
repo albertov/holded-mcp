@@ -1,5 +1,7 @@
 use rmcp::model::{CallToolRequestParam, GetPromptRequestParam, PromptMessageRole};
 use rmcp::service::ServiceExt;
+use std::process::Stdio;
+use tokio::time::{Duration, sleep, timeout};
 
 #[tokio::test]
 async fn test_server_reports_tools() {
@@ -13,7 +15,10 @@ async fn test_server_reports_tools() {
     let running = ().serve(transport).await.expect("server should start");
 
     let params = rmcp::model::PaginatedRequestParam::default();
-    let result = running.list_tools(params).await.expect("list_tools should succeed");
+    let result = running
+        .list_tools(params)
+        .await
+        .expect("list_tools should succeed");
     let tools = result.tools;
 
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
@@ -28,6 +33,19 @@ async fn test_server_reports_tools() {
     assert!(names.contains(&"pay_document"));
 
     assert_eq!(tools.len(), 16, "Expected 16 tools, got: {:?}", names);
+
+    for tool in &tools {
+        let as_json = serde_json::to_value(tool).expect("tool should serialize to JSON");
+        let schema = as_json
+            .get("inputSchema")
+            .and_then(serde_json::Value::as_object)
+            .expect("tool should include inputSchema object");
+        assert!(
+            schema.contains_key("type"),
+            "tool {} should expose JSON schema type",
+            tool.name
+        );
+    }
 
     running.cancel().await.ok();
 }
@@ -45,17 +63,22 @@ async fn test_calculate_tool_call() {
 
     let params = CallToolRequestParam {
         name: "calculate".into(),
-        arguments: Some(serde_json::json!({
-            "params": {
-                "expression": "100.50 * 3 + 21"
-            }
-        })
-        .as_object()
-        .unwrap()
-        .clone()),
+        arguments: Some(
+            serde_json::json!({
+                "params": {
+                    "expression": "100.50 * 3 + 21"
+                }
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ),
     };
 
-    let result = running.call_tool(params).await.expect("call_tool should succeed");
+    let result = running
+        .call_tool(params)
+        .await
+        .expect("call_tool should succeed");
 
     assert!(
         result.is_error.is_none() || !result.is_error.unwrap(),
@@ -71,7 +94,9 @@ async fn test_calculate_tool_call() {
         .text;
 
     let parsed: serde_json::Value = serde_json::from_str(&text).expect("Result should be JSON");
-    let result_str = parsed["result"].as_str().expect("Result should have 'result' field");
+    let result_str = parsed["result"]
+        .as_str()
+        .expect("Result should have 'result' field");
     assert_eq!(result_str, "322.5", "Expected 322.5, got: {}", result_str);
 
     running.cancel().await.ok();
@@ -94,14 +119,58 @@ async fn test_unknown_tool_returns_error() {
     };
 
     let result = running.call_tool(params).await;
-
+    let err = result.expect_err("Unknown tool should return an error");
+    let err_msg = err.to_string();
     assert!(
-        result.is_err(),
-        "Unknown tool should return an error, got: {:?}",
-        result
+        err_msg.contains("unknown tool") || err_msg.contains("InvalidParams"),
+        "Unexpected unknown-tool error: {}",
+        err_msg
     );
 
+    let tools = running
+        .list_tools(rmcp::model::PaginatedRequestParam::default())
+        .await
+        .expect("server should still be alive after unknown tool error");
+    assert_eq!(tools.tools.len(), 16, "server should not crash after error");
+
     running.cancel().await.ok();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_graceful_shutdown_sigterm_idle() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut child = tokio::process::Command::new(&binary)
+        .env("HOLDED_API_KEY", "smoke-test-key")
+        .env_remove("RUST_LOG")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("server process should spawn");
+
+    sleep(Duration::from_millis(300)).await;
+
+    let pid = child.id().expect("child PID should be available");
+    let kill_status = std::process::Command::new("kill")
+        .arg("-TERM")
+        .arg(pid.to_string())
+        .status()
+        .expect("should send SIGTERM");
+    assert!(kill_status.success(), "kill command should succeed");
+
+    let status = timeout(Duration::from_secs(5), child.wait())
+        .await
+        .expect("server should exit within timeout")
+        .expect("child wait should succeed");
+
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "Expected clean exit code 0 on SIGTERM, got: {:?}",
+        status
+    );
 }
 
 #[tokio::test]
@@ -157,9 +226,10 @@ async fn test_process_invoice_prompt_content() {
     );
 
     // Verify the prompt contains workflow instructions
-    let has_user_message = prompt_result.messages.iter().any(|msg| {
-        matches!(msg.role, PromptMessageRole::User)
-    });
+    let has_user_message = prompt_result
+        .messages
+        .iter()
+        .any(|msg| matches!(msg.role, PromptMessageRole::User));
     assert!(has_user_message, "Expected at least one user message");
 
     running.cancel().await.ok();

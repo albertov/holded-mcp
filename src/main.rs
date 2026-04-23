@@ -43,11 +43,22 @@ async fn main() {
     tracing::info!("Starting holded-mcp server on stdio");
 
     let (stdin, stdout) = (tokio::io::stdin(), tokio::io::stdout());
-    let running = match server.serve((stdin, stdout)).await {
-        Ok(running) => running,
-        Err(e) => {
-            tracing::error!(error = %e, "Server initialization failed");
-            process::exit(1);
+    let serve_future = server.serve((stdin, stdout));
+    tokio::pin!(serve_future);
+
+    let running = tokio::select! {
+        result = &mut serve_future => {
+            match result {
+                Ok(running) => running,
+                Err(e) => {
+                    tracing::error!(error = %e, "Server initialization failed");
+                    process::exit(1);
+                }
+            }
+        }
+        _ = shutdown_signal() => {
+            tracing::info!("Shutdown signal received before initialization");
+            return;
         }
     };
 
@@ -55,4 +66,22 @@ async fn main() {
         tracing::error!(error = %e, "Server task join error");
         process::exit(1);
     }
+}
+
+#[cfg(unix)]
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut sigterm = signal(SignalKind::terminate()).expect("failed to install SIGTERM handler");
+    let mut sigint = signal(SignalKind::interrupt()).expect("failed to install SIGINT handler");
+
+    tokio::select! {
+        _ = sigterm.recv() => {}
+        _ = sigint.recv() => {}
+    }
+}
+
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
 }

@@ -94,8 +94,6 @@ impl ServerHandler for HoldedMcp {
         }
     }
 
-    
-
     async fn list_tools(
         &self,
         _request: rmcp::model::PaginatedRequestParam,
