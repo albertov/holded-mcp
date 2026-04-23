@@ -1,0 +1,148 @@
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+// -- List Contacts --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ListContactsParams {
+    #[serde(default)]
+    pub page: Option<u32>,
+}
+
+// -- Get Contact --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GetContactParams {
+    pub contact_id: String,
+}
+
+// -- Create Contact --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateContactParams {
+    pub r#type: String,
+    pub code: String,
+    pub name: String,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+    #[serde(default)]
+    pub postal_code: Option<String>,
+    #[serde(default)]
+    pub province: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub tax_operation: Option<String>,
+    #[serde(default)]
+    pub expenses_account_name: Option<String>,
+}
+
+// -- List Documents --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ListDocumentsParams {
+    pub doc_type: String,
+    #[serde(default)]
+    pub date_from: Option<String>,
+    #[serde(default)]
+    pub date_to: Option<String>,
+    #[serde(default)]
+    pub paid: Option<String>,
+    #[serde(default)]
+    pub contact_id: Option<String>,
+    #[serde(default)]
+    pub page: Option<u32>,
+}
+
+// -- Get Document --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GetDocumentParams {
+    pub doc_type: String,
+    pub document_id: String,
+}
+
+// -- Send Document --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SendDocumentParams {
+    pub doc_type: String,
+    pub document_id: String,
+    pub emails: Vec<String>,
+    #[serde(default)]
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+// -- List Numbering Series --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ListNumberingSeriesParams {
+    pub doc_type: String,
+}
+
+// -- Pay Document --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PayDocumentParams {
+    pub document_id: String,
+    pub date: String,
+    pub amount: String,
+    pub treasury_id: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+// -- Create Expenses Account --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateExpensesAccountParams {
+    pub name: String,
+    pub description: String,
+    pub account_number: i64,
+}
+
+// -- Paid Filter --
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(try_from = "&str")]
+pub enum PaidFilter {
+    Unpaid,
+    Paid,
+    Partial,
+}
+
+impl PaidFilter {
+    pub fn to_i64(self) -> i64 {
+        match self {
+            PaidFilter::Unpaid => 0,
+            PaidFilter::Paid => 1,
+            PaidFilter::Partial => 2,
+        }
+    }
+}
+
+impl TryFrom<&str> for PaidFilter {
+    type Error = String;
+
+    fn try_from(s: &str) -> Result<Self, Self::Error> {
+        match s {
+            "unpaid" => Ok(PaidFilter::Unpaid),
+            "paid" => Ok(PaidFilter::Paid),
+            "partial" => Ok(PaidFilter::Partial),
+            _ => Err(format!("Invalid paid filter: '{}'. Expected 'unpaid', 'paid', or 'partial'.", s)),
+        }
+    }
+}

@@ -1,0 +1,241 @@
+use serde::{Deserialize, Serialize};
+
+// -- Contact --
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Contact {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "code")]
+    pub nif: String,
+    #[serde(rename = "billAddress")]
+    pub bill_address: Option<Address>,
+    #[serde(rename = "taxOperation")]
+    pub tax_operation: Option<String>,
+    pub r#type: String,
+    pub defaults: Option<ContactDefaults>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Address {
+    pub address: Option<String>,
+    pub city: Option<String>,
+    #[serde(rename = "postalCode")]
+    pub postal_code: Option<String>,
+    pub province: Option<String>,
+    pub country: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ContactDefaults {
+    #[serde(rename = "expensesAccountName")]
+    pub expenses_account_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewContact {
+    pub r#type: String,
+    pub code: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bill_address: Option<Address>,
+    #[serde(rename = "taxOperation", skip_serializing_if = "Option::is_none")]
+    pub tax_operation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub defaults: Option<ContactDefaults>,
+}
+
+// -- Tax --
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Tax {
+    pub key: String,
+    pub name: String,
+    pub amount: String,
+    pub scope: String,
+    pub group: String,
+    #[serde(rename = "type")]
+    pub tax_type: String,
+}
+
+// -- Expenses Account --
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ExpensesAccount {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "desc")]
+    pub description: String,
+    #[serde(rename = "accNum")]
+    pub account_number: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewExpensesAccount {
+    pub name: String,
+    #[serde(rename = "desc")]
+    pub description: String,
+    #[serde(rename = "accountNum")]
+    pub account_number: i64,
+}
+
+// -- Document --
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Document {
+    #[serde(rename = "_id")]
+    pub id: String,
+    #[serde(rename = "invoiceNum")]
+    pub invoice_num: String,
+    #[serde(rename = "contactId")]
+    pub contact_id: String,
+    pub date: i64,
+    #[serde(rename = "dueDate")]
+    pub due_date: Option<i64>,
+    #[serde(rename = "numSerieId")]
+    pub num_serie_id: Option<String>,
+    pub total: Option<String>,
+    pub state: Option<i64>,
+    pub items: Vec<DocumentItem>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DocumentItem {
+    pub name: String,
+    #[serde(rename = "subtotal")]
+    pub unit_price: String,
+    pub qty: String,
+    pub taxes: Option<Vec<String>>,
+    #[serde(rename = "accountingAccountId")]
+    pub accounting_account_id: Option<String>,
+    #[serde(rename = "discountPercent")]
+    pub discount_percent: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDocument {
+    #[serde(rename = "contactId")]
+    pub contact_id: String,
+    pub date: i64,
+    #[serde(rename = "dueDate", skip_serializing_if = "Option::is_none")]
+    pub due_date: Option<i64>,
+    #[serde(rename = "notes", skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    pub items: Vec<NewDocumentItem>,
+    #[serde(rename = "invoiceNum", skip_serializing_if = "Option::is_none")]
+    pub invoice_num: Option<String>,
+    #[serde(rename = "numSerieId", skip_serializing_if = "Option::is_none")]
+    pub num_serie_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDocumentItem {
+    pub name: String,
+    pub qty: String,
+    #[serde(rename = "subtotal")]
+    pub unit_price: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taxes: Option<Vec<String>>,
+    #[serde(rename = "accountingAccountId", skip_serializing_if = "Option::is_none")]
+    pub accounting_account_id: Option<String>,
+    #[serde(rename = "discountPercent", skip_serializing_if = "Option::is_none")]
+    pub discount_percent: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ListDocumentsParams {
+    pub date_from: Option<i64>,
+    pub date_to: Option<i64>,
+    pub paid: Option<i64>,
+    pub contact_id: Option<String>,
+    pub page: Option<u32>,
+}
+
+// -- Send Document --
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendDocument {
+    pub emails: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+// -- Numbering Series --
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct NumberingSeries {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "format")]
+    pub format_pattern: String,
+    #[serde(rename = "lastUsed")]
+    pub last_used: i64,
+    #[serde(rename = "type")]
+    pub series_type: String,
+}
+
+// -- Treasury --
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Treasury {
+    #[serde(rename = "_id")]
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub treasury_type: String,
+    pub balance: String,
+    #[serde(rename = "accountNumber")]
+    pub account_number: Option<String>,
+    pub iban: Option<String>,
+    pub swift: Option<String>,
+    pub bank: Option<String>,
+    #[serde(rename = "bankname")]
+    pub bank_name: Option<String>,
+}
+
+// -- Payment --
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Payment {
+    #[serde(rename = "_id")]
+    pub id: String,
+    #[serde(rename = "documentId")]
+    pub document_id: String,
+    pub date: i64,
+    #[serde(rename = "amount")]
+    pub amount: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPayment {
+    #[serde(rename = "documentId")]
+    pub document_id: String,
+    pub date: i64,
+    pub amount: String,
+    pub treasury: String,
+    #[serde(rename = "desc", skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
