@@ -965,6 +965,56 @@ async fn test_find_or_create_supplier_returns_input_params_for_new() {
     );
 }
 
+// 15.13c: find_or_create_supplier falls back to name search when NIF not found
+#[tokio::test]
+async fn test_find_or_create_supplier_name_fallback() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // Mount contacts: NIF won't match, but name will (with different accent)
+    mount_search_contact_existing(
+        &server,
+        json!([
+            {
+                "_id": "name-match-456",
+                "name": "Canal de Isabel II",
+                "code": "DIFFERENT-NIF",
+                "type": "supplier"
+            }
+        ]),
+        // Called twice: once for NIF search (no match), once for name search
+        2,
+    )
+    .await;
+
+    // No POST to /contacts should happen — supplier already exists by name
+    let result = mcp
+        .find_or_create_supplier(holded_mcp::tools::composite::FindOrCreateSupplierParams {
+            nif: "A86488087".to_string(),
+            name: "Canal de Isabel II".to_string(),
+            address: None,
+            city: None,
+            postal_code: None,
+            province: None,
+            country: None,
+            tax_operation: None,
+            default_expenses_account: None,
+        })
+        .await;
+
+    let parsed: serde_json::Value =
+        serde_json::from_str(&result).expect("result should be valid JSON");
+    assert_eq!(
+        parsed["id"], "name-match-456",
+        "should find existing supplier by name when NIF doesn't match"
+    );
+    assert_eq!(
+        parsed["is_new"], false,
+        "should not create a new supplier when found by name"
+    );
+}
+
 // 15.14: Test send_document
 #[tokio::test]
 async fn test_send_document() {

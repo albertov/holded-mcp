@@ -43,6 +43,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Date/time
 chrono = { version = "0.4", features = ["serde"] }
 
+# Unicode normalization (for accent-insensitive contact search)
+unicode-normalization = "0.1"
+
 # Error handling
 thiserror = "2"
 

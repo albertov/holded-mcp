@@ -4,9 +4,34 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Mutex;
 use tracing::{debug, warn};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::holded::error::HoldedError;
 use crate::holded::types::*;
+
+/// Normalize text for accent-insensitive matching.
+///
+/// NFD decompose → strip combining diacritical marks → lowercase → trim.
+/// ```text
+/// "España" → "espana"
+/// "Compañía de Águas" → "compania de aguas"
+/// ```
+pub(crate) fn normalize_for_search(s: &str) -> String {
+    s.nfd()
+        .filter(|c| {
+            !matches!(
+                c,
+                '\u{0300}'..='\u{036F}'   // Combining Diacritical Marks
+                | '\u{1AB0}'..='\u{1AFF}' // Extended
+                | '\u{1DC0}'..='\u{1DFF}' // Supplement
+                | '\u{20D0}'..='\u{20FF}' // For Symbols
+                | '\u{FE20}'..='\u{FE2F}' // Half Marks
+            )
+        })
+        .collect::<String>()
+        .trim()
+        .to_lowercase()
+}
 
 #[derive(Clone)]
 pub struct HoldedClient {
@@ -129,10 +154,30 @@ impl HoldedClient {
     }
 
     pub async fn search_contact_by_nif(&self, nif: &str) -> Option<Contact> {
+        let needle = nif.trim().to_uppercase();
         match self.all_contacts().await {
-            Ok(contacts) => contacts.into_iter().find(|c| c.nif.as_deref() == Some(nif)),
+            Ok(contacts) => contacts.into_iter().find(|c| {
+                c.nif
+                    .as_deref()
+                    .is_some_and(|n| n.trim().to_uppercase() == needle)
+            }),
             Err(e) => {
                 warn!(error = %e, nif, "Failed to search contacts by NIF");
+                None
+            }
+        }
+    }
+
+    pub async fn search_contact_by_name(&self, name: &str) -> Option<Contact> {
+        let needle = normalize_for_search(name);
+        match self.all_contacts().await {
+            Ok(contacts) => contacts.into_iter().find(|c| {
+                c.name
+                    .as_deref()
+                    .is_some_and(|n| normalize_for_search(n) == needle)
+            }),
+            Err(e) => {
+                warn!(error = %e, name, "Failed to search contacts by name");
                 None
             }
         }
@@ -493,4 +538,37 @@ pub enum CacheKind {
     ExpensesAccounts,
     Contacts,
     NumberingSeries,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_strips_spanish_diacritics() {
+        assert_eq!(normalize_for_search("España"), "espana");
+    }
+
+    #[test]
+    fn normalize_strips_multiple_diacritics() {
+        assert_eq!(
+            normalize_for_search("Compañía de Águas"),
+            "compania de aguas"
+        );
+    }
+
+    #[test]
+    fn normalize_trims_whitespace() {
+        assert_eq!(normalize_for_search("  José  "), "jose");
+    }
+
+    #[test]
+    fn normalize_lowercases_ascii() {
+        assert_eq!(normalize_for_search("PLAIN ASCII"), "plain ascii");
+    }
+
+    #[test]
+    fn normalize_handles_empty_string() {
+        assert_eq!(normalize_for_search(""), "");
+    }
 }
