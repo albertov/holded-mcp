@@ -16,8 +16,13 @@ pub enum PdfErrorWrapper {
     InvalidPdf,
 }
 
+fn init_pdfium() -> Result<Pdfium, PdfErrorWrapper> {
+    let bindings = Pdfium::bind_to_system_library().map_err(PdfErrorWrapper::Pdfium)?;
+    Ok(Pdfium::new(bindings))
+}
+
 pub fn render_pdf_to_png(pdf_bytes: &[u8], dpi: u16) -> Result<Vec<Vec<u8>>, PdfErrorWrapper> {
-    let pdfium = Pdfium::default();
+    let pdfium = init_pdfium()?;
 
     let document = pdfium
         .load_pdf_from_byte_vec(pdf_bytes.to_vec(), None)
@@ -53,6 +58,7 @@ pub fn render_pdf_to_png(pdf_bytes: &[u8], dpi: u16) -> Result<Vec<Vec<u8>>, Pdf
     Ok(pages)
 }
 
-pub fn verify_pdfium() {
-    let _ = Pdfium::default();
+pub fn verify_pdfium() -> Result<(), PdfErrorWrapper> {
+    let _pdfium = init_pdfium()?;
+    Ok(())
 }

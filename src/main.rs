@@ -33,8 +33,13 @@ async fn main() {
         }
     };
 
-    holded_mcp::pdf::verify_pdfium();
-    tracing::info!("Pdfium initialized successfully");
+    match holded_mcp::pdf::verify_pdfium() {
+        Ok(()) => tracing::info!("Pdfium initialized successfully"),
+        Err(error) => tracing::warn!(
+            error = %error,
+            "Pdfium not available at startup; PDF tools will fail until libpdfium is discoverable"
+        ),
+    }
 
     let client = HoldedClient::new(api_key);
     let server = HoldedMcp::new(client);
@@ -47,6 +52,13 @@ async fn main() {
     tokio::pin!(serve_future);
 
     let running = tokio::select! {
+        biased;
+
+        _ = shutdown_signal() => {
+            tracing::info!("Shutdown signal received before initialization");
+            return;
+        }
+
         result = &mut serve_future => {
             match result {
                 Ok(running) => running,
@@ -55,10 +67,6 @@ async fn main() {
                     process::exit(1);
                 }
             }
-        }
-        _ = shutdown_signal() => {
-            tracing::info!("Shutdown signal received before initialization");
-            return;
         }
     };
 
