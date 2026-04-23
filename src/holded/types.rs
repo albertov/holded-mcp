@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Contact {
-    #[serde(rename = "_id")]
+    #[serde(rename = "_id", alias = "id")]
     pub id: Option<String>,
     pub name: Option<String>,
     #[serde(rename = "code")]
@@ -93,7 +93,7 @@ pub struct NewExpensesAccount {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Document {
-    #[serde(rename = "_id")]
+    #[serde(rename = "_id", alias = "id")]
     pub id: String,
     #[serde(rename = "invoiceNum")]
     pub invoice_num: String,
@@ -222,7 +222,7 @@ pub struct Treasury {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Payment {
-    #[serde(rename = "_id")]
+    #[serde(rename = "_id", alias = "id")]
     pub id: String,
     #[serde(rename = "documentId")]
     pub document_id: String,

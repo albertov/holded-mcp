@@ -322,7 +322,7 @@ async fn test_finish_invoice_existing_contact() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/purchase"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc123",
+            "id": "doc123",
             "invoiceNum": "P-0001",
             "contactId": "contact123",
             "date": 1700000000,
@@ -390,7 +390,7 @@ async fn test_finish_invoice_new_contact() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "new-contact-123",
+            "id": "new-contact-123",
             "name": "New Supplier",
             "code": "ES99999999",
             "type": "supplier"
@@ -409,7 +409,7 @@ async fn test_finish_invoice_new_contact() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/purchase"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc456",
+            "id": "doc456",
             "invoiceNum": "P-0002",
             "contactId": "new-contact-123",
             "date": 1700000000,
@@ -477,7 +477,7 @@ async fn test_finish_invoice_partial_failure() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-err",
+            "id": "contact-err",
             "name": "Error Supplier",
             "code": "ES00000001",
             "type": "supplier"
@@ -496,7 +496,7 @@ async fn test_finish_invoice_partial_failure() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/purchase"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-err",
+            "id": "doc-err",
             "invoiceNum": "P-0003",
             "contactId": "contact-err",
             "date": 1700000000,
@@ -564,7 +564,7 @@ async fn test_finish_invoice_numbering_series() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-series",
+            "id": "contact-series",
             "name": "Series Supplier",
             "code": "ES00000002",
             "type": "supplier"
@@ -599,7 +599,7 @@ async fn test_finish_invoice_numbering_series() {
         .and(path("/api/invoicing/v1/documents/purchase"))
         .and(body_partial_json(json!({"numSerieId": "series123"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-series",
+            "id": "doc-series",
             "invoiceNum": "P-0101",
             "contactId": "contact-series",
             "date": 1700000000,
@@ -665,7 +665,7 @@ async fn test_finish_invoice_email_send() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-email",
+            "id": "contact-email",
             "name": "Email Client",
             "code": "ES00000003",
             "type": "client"
@@ -684,7 +684,7 @@ async fn test_finish_invoice_email_send() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/invoice"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-email",
+            "id": "doc-email",
             "invoiceNum": "F-0001",
             "contactId": "contact-email",
             "date": 1700000000,
@@ -795,7 +795,7 @@ async fn test_find_or_create_supplier_new() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "new-supplier-456",
+            "id": "new-supplier-456",
             "name": "New Supplier",
             "code": "ES22222222",
             "type": "supplier"
@@ -835,7 +835,7 @@ async fn test_find_or_create_supplier_returns_input_params_for_new() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "new-id-789"
+            "id": "new-id-789"
         })))
         .expect(1)
         .mount(&server)
@@ -910,7 +910,7 @@ async fn test_pay_document() {
         .and(path("/api/invoicing/v1/payments"))
         .and(body_partial_json(json!({"treasury": "treasury123"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "payment123",
+            "id": "payment123",
             "documentId": "doc123",
             "date": 1700000000,
             "amount": "100.00"
@@ -964,7 +964,7 @@ async fn test_field_mappings() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-map",
+            "id": "contact-map",
             "name": "Map Supplier",
             "code": "ES33333333",
             "type": "supplier"
@@ -986,7 +986,7 @@ async fn test_field_mappings() {
             json!({"items": [{"name": "Service A", "qty": "2", "subtotal": "50.00"}]}),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-map",
+            "id": "doc-map",
             "invoiceNum": "P-0004",
             "contactId": "contact-map",
             "date": 1700000000,
@@ -1052,7 +1052,7 @@ async fn test_finish_invoice_email_failure() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-fail-email",
+            "id": "contact-fail-email",
             "name": "Fail Email Client",
             "code": "ES44444444",
             "type": "client"
@@ -1071,7 +1071,7 @@ async fn test_finish_invoice_email_failure() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/invoice"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-fail-email",
+            "id": "doc-fail-email",
             "invoiceNum": "F-0002",
             "contactId": "contact-fail-email",
             "date": 1700000000,
@@ -1149,7 +1149,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-invalid-series",
+            "id": "contact-invalid-series",
             "name": "Invalid Series Supplier",
             "code": "ES55555555",
             "type": "supplier"
@@ -1263,7 +1263,7 @@ async fn test_finish_invoice_purchaserefund() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-refund",
+            "id": "contact-refund",
             "name": "Refund Supplier",
             "code": "ES66666666",
             "type": "supplier"
@@ -1282,7 +1282,7 @@ async fn test_finish_invoice_purchaserefund() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/purchaserefund"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-refund",
+            "id": "doc-refund",
             "invoiceNum": "PR-0001",
             "contactId": "contact-refund",
             "date": 1700000000,
@@ -1348,7 +1348,7 @@ async fn test_finish_invoice_creditnote() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-credit",
+            "id": "contact-credit",
             "name": "Credit Client",
             "code": "ES77777777",
             "type": "client"
@@ -1367,7 +1367,7 @@ async fn test_finish_invoice_creditnote() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/creditnote"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-credit",
+            "id": "doc-credit",
             "invoiceNum": "CN-0001",
             "contactId": "contact-credit",
             "date": 1700000000,
@@ -1433,7 +1433,7 @@ async fn test_finish_invoice_receiptnote() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "contact-receipt",
+            "id": "contact-receipt",
             "name": "Receipt Client",
             "code": "ES88888888",
             "type": "client"
@@ -1452,7 +1452,7 @@ async fn test_finish_invoice_receiptnote() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/receiptnote"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-receipt",
+            "id": "doc-receipt",
             "invoiceNum": "RN-0001",
             "contactId": "contact-receipt",
             "date": 1700000000,
