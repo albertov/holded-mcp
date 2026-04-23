@@ -316,8 +316,7 @@ mod tests {
     #[test]
     fn contact_deserializes_get_response() {
         let json = r#"{"_id": "xyz789", "name": "Test", "code": "NIF123"}"#;
-        let contact: Contact =
-            serde_json::from_str(json).expect("should deserialize get response");
+        let contact: Contact = serde_json::from_str(json).expect("should deserialize get response");
         assert_eq!(contact.id.as_deref(), Some("xyz789"));
         assert_eq!(contact.name.as_deref(), Some("Test"));
         assert_eq!(contact.nif.as_deref(), Some("NIF123"));
@@ -328,8 +327,7 @@ mod tests {
     #[test]
     fn document_deserializes_create_response() {
         let json = r#"{"status": 1, "id": "doc456", "invoiceNum": "P-001"}"#;
-        let doc: Document =
-            serde_json::from_str(json).expect("should deserialize create response");
+        let doc: Document = serde_json::from_str(json).expect("should deserialize create response");
         assert_eq!(
             doc.id, "doc456",
             "id field must deserialize from 'id' (no underscore) in create responses"
@@ -342,8 +340,7 @@ mod tests {
     fn document_deserializes_get_response() {
         let json =
             r#"{"_id": "doc789", "invoiceNum": "P-002", "contactId": "c1", "date": 1700000000}"#;
-        let doc: Document =
-            serde_json::from_str(json).expect("should deserialize get response");
+        let doc: Document = serde_json::from_str(json).expect("should deserialize get response");
         assert_eq!(doc.id, "doc789");
         assert_eq!(doc.invoice_num, "P-002");
     }

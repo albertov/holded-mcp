@@ -959,10 +959,7 @@ async fn test_find_or_create_supplier_returns_input_params_for_new() {
         parsed["code"], "ES33333333",
         "should return input NIF, not API null"
     );
-    assert!(
-        parsed["id"].is_string(),
-        "should return API-assigned id"
-    );
+    assert!(parsed["id"].is_string(), "should return API-assigned id");
 }
 
 // 15.13c: find_or_create_supplier falls back to name search when NIF not found
