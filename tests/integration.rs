@@ -462,6 +462,99 @@ async fn test_finish_invoice_new_contact() {
     assert!(result.contains("doc456") || result.contains("P-0002"));
 }
 
+// 15.8b: Test finish_invoice_upload sends contactCode and contactName fallbacks
+#[tokio::test]
+async fn test_finish_invoice_sends_contact_fallbacks() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
+
+    mount_search_contact_new(&server, 1).await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/contacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "fallback-contact",
+            "status": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verify the document creation POST includes contactCode and contactName
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(body_partial_json(json!({
+            "contactId": "fallback-contact",
+            "contactCode": "B12345678",
+            "contactName": "Fallback Supplier"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-fallback",
+            "invoiceNum": "P-FALL",
+            "contactId": "fallback-contact",
+            "date": 1700000000,
+            "items": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/doc-fallback/attach",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
+            uuid: uuid.to_string(),
+            doc_type: "purchase".to_string(),
+            contact_name: "Fallback Supplier".to_string(),
+            contact_nif: Some("B12345678".to_string()),
+            contact_address: None,
+            contact_city: None,
+            contact_postal_code: None,
+            contact_province: None,
+            contact_country: None,
+            supplier_invoice_num: None,
+            date: "2026-01-15".to_string(),
+            due_date: None,
+            notes: None,
+            items: vec![holded_mcp::tools::composite::LineItem {
+                description: "Test".to_string(),
+                units: "1".to_string(),
+                unit_price: "100".to_string(),
+                vat_percent: None,
+                retention_percent: None,
+                discount: None,
+            }],
+            expenses_account: None,
+            numbering_series: None,
+            currency: None,
+            send_email: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("doc-fallback"),
+        "should succeed with contact fallback fields: {result}"
+    );
+}
+
 // 15.9: Test finish_invoice_upload partial failure
 #[tokio::test]
 async fn test_finish_invoice_partial_failure() {

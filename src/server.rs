@@ -322,6 +322,8 @@ impl HoldedMcp {
 
         let new_doc = NewDocument {
             contact_id: contact.id.clone().unwrap_or_default(),
+            contact_code: params.contact_nif.clone(),
+            contact_name: Some(params.contact_name.clone()),
             date: date_ts,
             due_date: due_date_ts,
             notes: params.notes.clone(),

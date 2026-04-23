@@ -128,6 +128,10 @@ pub struct DocumentItem {
 pub struct NewDocument {
     #[serde(rename = "contactId")]
     pub contact_id: String,
+    #[serde(rename = "contactCode", skip_serializing_if = "Option::is_none")]
+    pub contact_code: Option<String>,
+    #[serde(rename = "contactName", skip_serializing_if = "Option::is_none")]
+    pub contact_name: Option<String>,
     pub date: i64,
     #[serde(rename = "dueDate", skip_serializing_if = "Option::is_none")]
     pub due_date: Option<i64>,
