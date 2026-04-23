@@ -142,7 +142,10 @@ impl TryFrom<&str> for PaidFilter {
             "unpaid" => Ok(PaidFilter::Unpaid),
             "paid" => Ok(PaidFilter::Paid),
             "partial" => Ok(PaidFilter::Partial),
-            _ => Err(format!("Invalid paid filter: '{}'. Expected 'unpaid', 'paid', or 'partial'.", s)),
+            _ => Err(format!(
+                "Invalid paid filter: '{}'. Expected 'unpaid', 'paid', or 'partial'.",
+                s
+            )),
         }
     }
 }

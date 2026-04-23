@@ -177,7 +177,11 @@ impl HoldedClient {
         self.execute(builder).await
     }
 
-    pub async fn get_document(&self, doc_type: &str, document_id: &str) -> Result<Document, HoldedError> {
+    pub async fn get_document(
+        &self,
+        doc_type: &str,
+        document_id: &str,
+    ) -> Result<Document, HoldedError> {
         let url = format!(
             "{}/documents/{}/{}",
             self.invoicing_base, doc_type, document_id
@@ -310,10 +314,7 @@ impl HoldedClient {
         self.cache
             .lock()
             .await
-            .insert(
-                CacheKind::ExpensesAccounts,
-                serde_json::to_value(&result)?,
-            );
+            .insert(CacheKind::ExpensesAccounts, serde_json::to_value(&result)?);
 
         Ok(result)
     }
@@ -334,25 +335,22 @@ impl HoldedClient {
         Ok(result)
     }
 
-    pub async fn list_numbering_series(&self, doc_type: &str) -> Result<Vec<NumberingSeries>, HoldedError> {
+    pub async fn list_numbering_series(
+        &self,
+        doc_type: &str,
+    ) -> Result<Vec<NumberingSeries>, HoldedError> {
         if let Some(cached) = self.cache.lock().await.get(CacheKind::NumberingSeries) {
             return serde_json::from_value(cached).map_err(HoldedError::from);
         }
 
-        let url = format!(
-            "{}/numberingseries/{}",
-            self.invoicing_base, doc_type
-        );
+        let url = format!("{}/numberingseries/{}", self.invoicing_base, doc_type);
         let builder = self.inner.get(&url).header("key", &self.api_key);
         let result: Vec<NumberingSeries> = self.execute(builder).await?;
 
         self.cache
             .lock()
             .await
-            .insert(
-                CacheKind::NumberingSeries,
-                serde_json::to_value(&result)?,
-            );
+            .insert(CacheKind::NumberingSeries, serde_json::to_value(&result)?);
 
         Ok(result)
     }

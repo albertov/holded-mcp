@@ -2,17 +2,23 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rmcp::handler::server::tool::ToolCallContext;
-use rmcp::model::{CallToolRequestParam, GetPromptResult, Implementation, InitializeResult, PaginatedRequestParam, ServerCapabilities, ToolsCapability};
+use rmcp::model::{
+    CallToolRequestParam, GetPromptResult, Implementation, InitializeResult, PaginatedRequestParam,
+    ServerCapabilities, ToolsCapability,
+};
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, tool};
 use tokio::sync::Mutex;
 
 use crate::date::IsoDate;
 use crate::holded::client::HoldedClient;
-use crate::holded::types::{Address, Contact, ContactDefaults, NewContact, NewDocument, NewDocumentItem, SendDocument, NewExpensesAccount, NewPayment, Tax};
+use crate::holded::types::{
+    Address, Contact, ContactDefaults, NewContact, NewDocument, NewDocumentItem,
+    NewExpensesAccount, NewPayment, SendDocument, Tax,
+};
 use crate::tools::composite::{FinishInvoiceParams, PendingUpload};
 use crate::tools::escape_hatch::*;
-use crate::tools::utility::{calculate, CalculateParams};
+use crate::tools::utility::{CalculateParams, calculate};
 
 const INSTRUCTIONS: &str = include_str!("../prompts/instructions.md");
 const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
@@ -41,7 +47,9 @@ impl HoldedMcp {
                 let mut uploads = uploads.lock().await;
                 let expired: Vec<_> = uploads
                     .iter()
-                    .filter(|(_, v)| now.duration_since(v.created_at) > std::time::Duration::from_secs(1800))
+                    .filter(|(_, v)| {
+                        now.duration_since(v.created_at) > std::time::Duration::from_secs(1800)
+                    })
                     .map(|(k, _)| *k)
                     .collect();
                 for id in &expired {
@@ -104,7 +112,9 @@ impl ServerHandler for HoldedMcp {
         Ok(rmcp::model::ListPromptsResult {
             prompts: vec![rmcp::model::Prompt {
                 name: "process_invoice".into(),
-                description: Some("Full two-phase workflow for processing invoices from PDF to Holded".into()),
+                description: Some(
+                    "Full two-phase workflow for processing invoices from PDF to Holded".into(),
+                ),
                 arguments: None,
             }],
             next_cursor: None,
@@ -118,7 +128,9 @@ impl ServerHandler for HoldedMcp {
     ) -> Result<GetPromptResult, rmcp::Error> {
         if request.name == "process_invoice" {
             Ok(GetPromptResult {
-                description: Some("Full two-phase workflow for processing invoices from PDF to Holded".into()),
+                description: Some(
+                    "Full two-phase workflow for processing invoices from PDF to Holded".into(),
+                ),
                 messages: vec![rmcp::model::PromptMessage {
                     role: rmcp::model::PromptMessageRole::User,
                     content: rmcp::model::PromptMessageContent::text(PROCESS_INVOICE_PROMPT),
@@ -157,31 +169,41 @@ impl HoldedMcp {
 
         {
             let mut uploads = self.pending_uploads.lock().await;
-            uploads.insert(uuid, PendingUpload {
-                id: uuid,
-                pdf_bytes,
-                filename: pdf_path.to_string(),
-                created_at: std::time::Instant::now(),
-            });
+            uploads.insert(
+                uuid,
+                PendingUpload {
+                    id: uuid,
+                    pdf_bytes,
+                    filename: pdf_path.to_string(),
+                    created_at: std::time::Instant::now(),
+                },
+            );
         }
 
         Ok(serde_json::json!({
             "uuid": uuid.to_string(),
             "pages": page_count,
-        }).to_string())
+        })
+        .to_string())
     }
 
     #[tool(name = "finish_invoice_upload", description = "Complete invoice upload with extracted data", vis = pub)]
-    pub async fn finish_invoice_upload(&self, #[tool(param)] params: FinishInvoiceParams) -> String {
+    pub async fn finish_invoice_upload(
+        &self,
+        #[tool(param)] params: FinishInvoiceParams,
+    ) -> String {
         match self.finish_invoice_upload_impl(&params).await {
             Ok(s) => s,
             Err(e) => serde_json::json!({ "error": e }).to_string(),
         }
     }
 
-    async fn finish_invoice_upload_impl(&self, params: &FinishInvoiceParams) -> Result<String, String> {
-        let uuid = uuid::Uuid::parse_str(&params.uuid)
-            .map_err(|e| format!("Invalid UUID: {}", e))?;
+    async fn finish_invoice_upload_impl(
+        &self,
+        params: &FinishInvoiceParams,
+    ) -> Result<String, String> {
+        let uuid =
+            uuid::Uuid::parse_str(&params.uuid).map_err(|e| format!("Invalid UUID: {}", e))?;
 
         let upload = {
             let mut uploads = self.pending_uploads.lock().await;
@@ -196,11 +218,7 @@ impl HoldedMcp {
         }
 
         // Resolve contact
-        let contact = resolve_or_create_contact(
-            &self.client,
-            &params.doc_type,
-            params,
-        ).await?;
+        let contact = resolve_or_create_contact(&self.client, &params.doc_type, params).await?;
 
         // Resolve taxes and build line items
         let items = resolve_line_items(
@@ -208,7 +226,8 @@ impl HoldedMcp {
             &params.doc_type,
             &params.items,
             &params.expenses_account,
-        ).await?;
+        )
+        .await?;
 
         // Resolve numbering series
         let num_serie_id = if let Some(ref series) = params.numbering_series {
@@ -222,9 +241,10 @@ impl HoldedMcp {
             .map_err(|e| e.to_string())?
             .to_timestamp();
 
-        let due_date_ts = params.due_date.as_ref().and_then(|d| {
-            IsoDate::parse(d).ok().map(|d| d.to_timestamp())
-        });
+        let due_date_ts = params
+            .due_date
+            .as_ref()
+            .and_then(|d| IsoDate::parse(d).ok().map(|d| d.to_timestamp()));
 
         let invoice_num = if is_purchase_side(&params.doc_type) {
             params.supplier_invoice_num.clone()
@@ -244,16 +264,22 @@ impl HoldedMcp {
         };
 
         // Create document
-        let doc = self.client.create_document(&params.doc_type, &new_doc).await
+        let doc = self
+            .client
+            .create_document(&params.doc_type, &new_doc)
+            .await
             .map_err(|e| format!("Failed to create document: {}", e))?;
 
         // Attach PDF
-        let attach_result = self.client.attach_document(
-            &params.doc_type,
-            &doc.id,
-            &upload.pdf_bytes,
-            &upload.filename,
-        ).await;
+        let attach_result = self
+            .client
+            .attach_document(
+                &params.doc_type,
+                &doc.id,
+                &upload.pdf_bytes,
+                &upload.filename,
+            )
+            .await;
 
         let mut warnings = Vec::new();
         if let Err(e) = attach_result {
@@ -269,9 +295,16 @@ impl HoldedMcp {
             let send_doc = SendDocument {
                 emails: vec![email.clone()],
                 subject: Some(format!("Invoice {}", doc.invoice_num)),
-                message: Some(format!("Please find attached document {}.", doc.invoice_num)),
+                message: Some(format!(
+                    "Please find attached document {}.",
+                    doc.invoice_num
+                )),
             };
-            match self.client.send_document(&params.doc_type, &doc.id, &send_doc).await {
+            match self
+                .client
+                .send_document(&params.doc_type, &doc.id, &send_doc)
+                .await
+            {
                 Ok(()) => Some(true),
                 Err(e) => {
                     warnings.push(format!("Email send failed: {}", e));
@@ -329,13 +362,20 @@ impl HoldedMcp {
                         country: params.country.clone(),
                     }),
                     tax_operation: params.tax_operation.clone(),
-                    defaults: params.default_expenses_account.as_ref().map(|name| ContactDefaults {
-                        expenses_account_name: Some(name.clone()),
+                    defaults: params.default_expenses_account.as_ref().map(|name| {
+                        ContactDefaults {
+                            expenses_account_name: Some(name.clone()),
+                        }
                     }),
                 };
-                let created = self.client.create_contact(&new_contact).await
+                let created = self
+                    .client
+                    .create_contact(&new_contact)
+                    .await
                     .map_err(|e| format!("Failed to create contact: {}", e))?;
-                self.client.invalidate_cache(crate::holded::client::CacheKind::Contacts).await;
+                self.client
+                    .invalidate_cache(crate::holded::client::CacheKind::Contacts)
+                    .await;
                 (created, true)
             }
         };
@@ -345,7 +385,8 @@ impl HoldedMcp {
             "name": contact.name,
             "code": contact.nif,
             "is_new": is_new,
-        }).to_string())
+        })
+        .to_string())
     }
 }
 
@@ -382,9 +423,12 @@ impl HoldedMcp {
                 country: params.country.clone(),
             }),
             tax_operation: params.tax_operation.clone(),
-            defaults: params.expenses_account_name.as_ref().map(|name| ContactDefaults {
-                expenses_account_name: Some(name.clone()),
-            }),
+            defaults: params
+                .expenses_account_name
+                .as_ref()
+                .map(|name| ContactDefaults {
+                    expenses_account_name: Some(name.clone()),
+                }),
         };
         match self.client.create_contact(&contact).await {
             Ok(c) => serde_json::json!({ "contact": c }).to_string(),
@@ -413,7 +457,10 @@ impl HoldedMcp {
     }
 
     #[tool(name = "create_expenses_account", description = "Create a new expenses account", vis = pub)]
-    pub async fn create_expenses_account(&self, #[tool(param)] params: CreateExpensesAccountParams) -> String {
+    pub async fn create_expenses_account(
+        &self,
+        #[tool(param)] params: CreateExpensesAccountParams,
+    ) -> String {
         let account = NewExpensesAccount {
             name: params.name.clone(),
             description: params.description.clone(),
@@ -430,19 +477,33 @@ impl HoldedMcp {
 
 impl HoldedMcp {
     #[tool(name = "list_documents", description = "List documents by type with optional filters", vis = pub)]
-    pub async fn list_documents(&self, #[tool(param)] params: crate::tools::escape_hatch::ListDocumentsParams) -> String {
+    pub async fn list_documents(
+        &self,
+        #[tool(param)] params: crate::tools::escape_hatch::ListDocumentsParams,
+    ) -> String {
         let paid = match params.paid.as_deref() {
             None => None,
             Some(s) => match s {
                 "unpaid" => Some(0i64),
                 "paid" => Some(1i64),
                 "partial" => Some(2i64),
-                _ => return serde_json::json!({ "error": format!("Invalid paid filter: '{}'", s) }).to_string(),
+                _ => {
+                    return serde_json::json!({ "error": format!("Invalid paid filter: '{}'", s) })
+                        .to_string();
+                }
             },
         };
 
-        let date_from = params.date_from.as_ref().and_then(|d| IsoDate::parse(d).ok()).map(|d| d.to_timestamp());
-        let date_to = params.date_to.as_ref().and_then(|d| IsoDate::parse(d).ok()).map(|d| d.to_timestamp());
+        let date_from = params
+            .date_from
+            .as_ref()
+            .and_then(|d| IsoDate::parse(d).ok())
+            .map(|d| d.to_timestamp());
+        let date_to = params
+            .date_to
+            .as_ref()
+            .and_then(|d| IsoDate::parse(d).ok())
+            .map(|d| d.to_timestamp());
 
         let list_params = crate::holded::types::ListDocumentsParams {
             date_from,
@@ -452,7 +513,11 @@ impl HoldedMcp {
             page: params.page,
         };
 
-        match self.client.list_documents(&params.doc_type, list_params).await {
+        match self
+            .client
+            .list_documents(&params.doc_type, list_params)
+            .await
+        {
             Ok(docs) => serde_json::json!({ "documents": docs }).to_string(),
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
@@ -460,7 +525,11 @@ impl HoldedMcp {
 
     #[tool(name = "get_document", description = "Get a document by ID", vis = pub)]
     pub async fn get_document(&self, #[tool(param)] params: GetDocumentParams) -> String {
-        match self.client.get_document(&params.doc_type, &params.document_id).await {
+        match self
+            .client
+            .get_document(&params.doc_type, &params.document_id)
+            .await
+        {
             Ok(doc) => serde_json::json!({ "document": doc }).to_string(),
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
@@ -470,12 +539,14 @@ impl HoldedMcp {
     pub async fn send_document(&self, #[tool(param)] params: SendDocumentParams) -> String {
         if let Some(ref subject) = params.subject {
             if subject.len() < 10 {
-                return serde_json::json!({ "error": "Subject must be at least 10 characters" }).to_string();
+                return serde_json::json!({ "error": "Subject must be at least 10 characters" })
+                    .to_string();
             }
         }
         if let Some(ref message) = params.message {
             if message.len() < 20 {
-                return serde_json::json!({ "error": "Message must be at least 20 characters" }).to_string();
+                return serde_json::json!({ "error": "Message must be at least 20 characters" })
+                    .to_string();
             }
         }
 
@@ -485,7 +556,11 @@ impl HoldedMcp {
             message: params.message.clone(),
         };
 
-        match self.client.send_document(&params.doc_type, &params.document_id, &send).await {
+        match self
+            .client
+            .send_document(&params.doc_type, &params.document_id, &send)
+            .await
+        {
             Ok(()) => serde_json::json!({ "success": true }).to_string(),
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
@@ -496,7 +571,10 @@ impl HoldedMcp {
 
 impl HoldedMcp {
     #[tool(name = "list_numbering_series", description = "List numbering series for a document type", vis = pub)]
-    pub async fn list_numbering_series(&self, #[tool(param)] params: ListNumberingSeriesParams) -> String {
+    pub async fn list_numbering_series(
+        &self,
+        #[tool(param)] params: ListNumberingSeriesParams,
+    ) -> String {
         match self.client.list_numbering_series(&params.doc_type).await {
             Ok(series) => serde_json::json!({ "series": series }).to_string(),
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
@@ -600,9 +678,13 @@ async fn resolve_or_create_contact(
         defaults: None,
     };
 
-    let created = client.create_contact(&new_contact).await
+    let created = client
+        .create_contact(&new_contact)
+        .await
         .map_err(|e| format!("Failed to create contact: {}", e))?;
-    client.invalidate_cache(crate::holded::client::CacheKind::Contacts).await;
+    client
+        .invalidate_cache(crate::holded::client::CacheKind::Contacts)
+        .await;
     Ok(created)
 }
 
@@ -612,10 +694,16 @@ async fn resolve_line_items(
     items: &[crate::tools::composite::LineItem],
     expenses_account: &Option<String>,
 ) -> Result<Vec<NewDocumentItem>, String> {
-    let taxes = client.list_taxes().await
+    let taxes = client
+        .list_taxes()
+        .await
         .map_err(|e| format!("Failed to list taxes: {}", e))?;
 
-    let scope = if is_purchase_side(doc_type) { "purchases" } else { "sales" };
+    let scope = if is_purchase_side(doc_type) {
+        "purchases"
+    } else {
+        "sales"
+    };
 
     let accounting_account_id = if let Some(account) = expenses_account {
         resolve_expenses_account(client, account).await?
@@ -628,14 +716,19 @@ async fn resolve_line_items(
         let mut tax_keys = Vec::new();
 
         if let Some(ref vat) = item.vat_percent {
-            let key = resolve_tax_key(&taxes, scope, "iva", vat)
-                .ok_or_else(|| format!("No matching VAT tax key for {}% in scope '{}'", vat, scope))?;
+            let key = resolve_tax_key(&taxes, scope, "iva", vat).ok_or_else(|| {
+                format!("No matching VAT tax key for {}% in scope '{}'", vat, scope)
+            })?;
             tax_keys.push(key);
         }
 
         if let Some(ref ret) = item.retention_percent {
-            let key = resolve_tax_key(&taxes, scope, "retention", ret)
-                .ok_or_else(|| format!("No matching retention tax key for {}% in scope '{}'", ret, scope))?;
+            let key = resolve_tax_key(&taxes, scope, "retention", ret).ok_or_else(|| {
+                format!(
+                    "No matching retention tax key for {}% in scope '{}'",
+                    ret, scope
+                )
+            })?;
             tax_keys.push(key);
         }
 
@@ -643,7 +736,11 @@ async fn resolve_line_items(
             name: item.description.clone(),
             qty: item.units.clone(),
             unit_price: item.unit_price.clone(),
-            taxes: if tax_keys.is_empty() { None } else { Some(tax_keys) },
+            taxes: if tax_keys.is_empty() {
+                None
+            } else {
+                Some(tax_keys)
+            },
             accounting_account_id: accounting_account_id.clone(),
             discount_percent: item.discount.clone(),
         });
@@ -654,24 +751,35 @@ async fn resolve_line_items(
 
 fn resolve_tax_key(taxes: &[Tax], scope: &str, group: &str, percent: &str) -> Option<String> {
     let target: rust_decimal::Decimal = percent.parse().ok()?;
-    taxes.iter().find(|t| {
-        if t.scope != scope || t.group != group {
-            return false;
-        }
-        if let Ok(amount) = t.amount.parse::<rust_decimal::Decimal>() {
-            amount == target
-        } else {
-            false
-        }
-    }).map(|t| t.key.clone())
+    taxes
+        .iter()
+        .find(|t| {
+            if t.scope != scope || t.group != group {
+                return false;
+            }
+            if let Ok(amount) = t.amount.parse::<rust_decimal::Decimal>() {
+                amount == target
+            } else {
+                false
+            }
+        })
+        .map(|t| t.key.clone())
 }
 
-async fn resolve_expenses_account(client: &HoldedClient, account: &str) -> Result<Option<String>, String> {
-    let accounts = client.list_expenses_accounts().await
+async fn resolve_expenses_account(
+    client: &HoldedClient,
+    account: &str,
+) -> Result<Option<String>, String> {
+    let accounts = client
+        .list_expenses_accounts()
+        .await
         .map_err(|e| format!("Failed to list expenses accounts: {}", e))?;
 
     // Try case-insensitive name match first
-    if let Some(acc) = accounts.iter().find(|a| a.name.eq_ignore_ascii_case(account)) {
+    if let Some(acc) = accounts
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case(account))
+    {
         return Ok(Some(acc.id.clone()));
     }
 
@@ -685,12 +793,22 @@ async fn resolve_expenses_account(client: &HoldedClient, account: &str) -> Resul
     Err(format!(
         "No expenses account found matching '{}'. Available: {}",
         account,
-        accounts.iter().map(|a| a.name.as_str()).collect::<Vec<_>>().join(", ")
+        accounts
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
     ))
 }
 
-async fn resolve_numbering_series(client: &HoldedClient, doc_type: &str, series: &str) -> Result<Option<String>, String> {
-    let series_list = client.list_numbering_series(doc_type).await
+async fn resolve_numbering_series(
+    client: &HoldedClient,
+    doc_type: &str,
+    series: &str,
+) -> Result<Option<String>, String> {
+    let series_list = client
+        .list_numbering_series(doc_type)
+        .await
         .map_err(|e| format!("Failed to list numbering series: {}", e))?;
 
     // Try exact ID match
@@ -699,14 +817,21 @@ async fn resolve_numbering_series(client: &HoldedClient, doc_type: &str, series:
     }
 
     // Try case-insensitive name match
-    if let Some(s) = series_list.iter().find(|s| s.name.eq_ignore_ascii_case(series)) {
+    if let Some(s) = series_list
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(series))
+    {
         return Ok(Some(s.id.clone()));
     }
 
     Err(format!(
         "No numbering series found matching '{}'. Available: {}",
         series,
-        series_list.iter().map(|s| s.name.as_str()).collect::<Vec<_>>().join(", ")
+        series_list
+            .iter()
+            .map(|s| s.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
     ))
 }
 
@@ -858,53 +983,102 @@ mod tests {
     #[test]
     fn test_tax_key_resolution_iva() {
         let taxes = vec![
-            Tax { key: "p_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "purchases".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
-            Tax { key: "s_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "sales".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
+            Tax {
+                key: "p_iva_21".to_string(),
+                name: "IVA 21%".to_string(),
+                amount: "21".to_string(),
+                scope: "purchases".to_string(),
+                group: "iva".to_string(),
+                tax_type: "percent".to_string(),
+            },
+            Tax {
+                key: "s_iva_21".to_string(),
+                name: "IVA 21%".to_string(),
+                amount: "21".to_string(),
+                scope: "sales".to_string(),
+                group: "iva".to_string(),
+                tax_type: "percent".to_string(),
+            },
         ];
-        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21"), Some("p_iva_21".to_string()));
-        assert_eq!(resolve_tax_key(&taxes, "sales", "iva", "21"), Some("s_iva_21".to_string()));
+        assert_eq!(
+            resolve_tax_key(&taxes, "purchases", "iva", "21"),
+            Some("p_iva_21".to_string())
+        );
+        assert_eq!(
+            resolve_tax_key(&taxes, "sales", "iva", "21"),
+            Some("s_iva_21".to_string())
+        );
     }
 
     #[test]
     fn test_tax_key_resolution_retention() {
-        let taxes = vec![
-            Tax { key: "p_ret_15".to_string(), name: "Ret 15%".to_string(), amount: "15".to_string(), scope: "purchases".to_string(), group: "retention".to_string(), tax_type: "percent".to_string() },
-        ];
-        assert_eq!(resolve_tax_key(&taxes, "purchases", "retention", "15"), Some("p_ret_15".to_string()));
+        let taxes = vec![Tax {
+            key: "p_ret_15".to_string(),
+            name: "Ret 15%".to_string(),
+            amount: "15".to_string(),
+            scope: "purchases".to_string(),
+            group: "retention".to_string(),
+            tax_type: "percent".to_string(),
+        }];
+        assert_eq!(
+            resolve_tax_key(&taxes, "purchases", "retention", "15"),
+            Some("p_ret_15".to_string())
+        );
     }
 
     #[test]
     fn test_tax_key_resolution_decimal_match() {
-        let taxes = vec![
-            Tax { key: "p_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "purchases".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
-        ];
-        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21.0"), Some("p_iva_21".to_string()));
+        let taxes = vec![Tax {
+            key: "p_iva_21".to_string(),
+            name: "IVA 21%".to_string(),
+            amount: "21".to_string(),
+            scope: "purchases".to_string(),
+            group: "iva".to_string(),
+            tax_type: "percent".to_string(),
+        }];
+        assert_eq!(
+            resolve_tax_key(&taxes, "purchases", "iva", "21.0"),
+            Some("p_iva_21".to_string())
+        );
     }
 
     #[test]
     fn test_tax_key_resolution_no_match() {
-        let taxes = vec![
-            Tax { key: "p_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "purchases".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
-        ];
+        let taxes = vec![Tax {
+            key: "p_iva_21".to_string(),
+            name: "IVA 21%".to_string(),
+            amount: "21".to_string(),
+            scope: "purchases".to_string(),
+            group: "iva".to_string(),
+            tax_type: "percent".to_string(),
+        }];
         assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "10"), None);
     }
 
     // 14.7: Expense account matching tests
     #[test]
     fn test_expenses_account_name_match() {
-        let accounts = vec![
-            crate::holded::types::ExpensesAccount { id: "id1".to_string(), name: "Services".to_string(), description: "Service expenses".to_string(), account_number: 600 },
-        ];
+        let accounts = vec![crate::holded::types::ExpensesAccount {
+            id: "id1".to_string(),
+            name: "Services".to_string(),
+            description: "Service expenses".to_string(),
+            account_number: 600,
+        }];
         // Note: resolve_expenses_account is async, so we test the logic inline
-        let found = accounts.iter().find(|a| a.name.eq_ignore_ascii_case("services"));
+        let found = accounts
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case("services"));
         assert_eq!(found.unwrap().id, "id1");
     }
 
     #[test]
     fn test_expenses_account_number_match() {
-        let accounts = vec![
-            crate::holded::types::ExpensesAccount { id: "id1".to_string(), name: "Services".to_string(), description: "Service expenses".to_string(), account_number: 600 },
-        ];
+        let accounts = vec![crate::holded::types::ExpensesAccount {
+            id: "id1".to_string(),
+            name: "Services".to_string(),
+            description: "Service expenses".to_string(),
+            account_number: 600,
+        }];
         let found = accounts.iter().find(|a| a.account_number == 600);
         assert_eq!(found.unwrap().id, "id1");
     }
@@ -950,7 +1124,10 @@ mod tests {
     #[test]
     fn test_format_decimal_strips_trailing_zeros() {
         assert_eq!(format_decimal(Decimal::from(100)), "100");
-        assert_eq!(format_decimal(Decimal::from(100) + Decimal::from(1) / Decimal::from(100)), "100.01");
+        assert_eq!(
+            format_decimal(Decimal::from(100) + Decimal::from(1) / Decimal::from(100)),
+            "100.01"
+        );
     }
 
     // Purchase side tests

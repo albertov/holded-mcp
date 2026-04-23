@@ -67,11 +67,16 @@ fn tokenize(expr: &str) -> Result<Vec<Token>, CalculateError> {
                     num.push(chars[i]);
                     i += 1;
                 }
-                let val: Decimal = num.parse().map_err(|_| CalculateError::ParseError(format!("Invalid number: '{}'", num)))?;
+                let val: Decimal = num.parse().map_err(|_| {
+                    CalculateError::ParseError(format!("Invalid number: '{}'", num))
+                })?;
                 tokens.push(Token::Num(val));
             }
             _ => {
-                return Err(CalculateError::ParseError(format!("Unexpected character: '{}'", ch)));
+                return Err(CalculateError::ParseError(format!(
+                    "Unexpected character: '{}'",
+                    ch
+                )));
             }
         }
     }
@@ -82,7 +87,9 @@ fn tokenize(expr: &str) -> Result<Vec<Token>, CalculateError> {
 fn evaluate(tokens: &[Token]) -> Result<Decimal, CalculateError> {
     let (idx, val) = parse_expression(tokens, 0)?;
     if idx != tokens.len() {
-        return Err(CalculateError::ParseError("Unexpected tokens after expression".to_string()));
+        return Err(CalculateError::ParseError(
+            "Unexpected tokens after expression".to_string(),
+        ));
     }
     Ok(val)
 }
@@ -149,19 +156,21 @@ fn parse_unary(tokens: &[Token], pos: usize) -> Result<(usize, Decimal), Calcula
                 let (new_pos, val) = parse_factor(tokens, pos + 1)?;
                 Ok((new_pos, -val))
             }
-            Token::Op('+') => {
-                parse_factor(tokens, pos + 1)
-            }
+            Token::Op('+') => parse_factor(tokens, pos + 1),
             _ => parse_factor(tokens, pos),
         }
     } else {
-        Err(CalculateError::ParseError("Unexpected end of expression".to_string()))
+        Err(CalculateError::ParseError(
+            "Unexpected end of expression".to_string(),
+        ))
     }
 }
 
 fn parse_factor(tokens: &[Token], pos: usize) -> Result<(usize, Decimal), CalculateError> {
     if pos >= tokens.len() {
-        return Err(CalculateError::ParseError("Unexpected end of expression".to_string()));
+        return Err(CalculateError::ParseError(
+            "Unexpected end of expression".to_string(),
+        ));
     }
 
     match &tokens[pos] {
@@ -171,7 +180,9 @@ fn parse_factor(tokens: &[Token], pos: usize) -> Result<(usize, Decimal), Calcul
             if new_pos < tokens.len() && matches!(&tokens[new_pos], Token::Op(')')) {
                 Ok((new_pos + 1, val))
             } else {
-                Err(CalculateError::ParseError("Missing closing parenthesis".to_string()))
+                Err(CalculateError::ParseError(
+                    "Missing closing parenthesis".to_string(),
+                ))
             }
         }
         _ => Err(CalculateError::ParseError(format!(
@@ -232,7 +243,10 @@ mod tests {
 
     #[test]
     fn test_division_by_zero() {
-        assert!(matches!(calculate("1 / 0", None), Err(CalculateError::DivisionByZero)));
+        assert!(matches!(
+            calculate("1 / 0", None),
+            Err(CalculateError::DivisionByZero)
+        ));
     }
 
     #[test]
@@ -240,7 +254,7 @@ mod tests {
         assert!(calculate("1 @ 2", None).is_err());
     }
 
-   #[test]
+    #[test]
     fn test_negative() {
         assert_eq!(calculate("-5 + 3", None).unwrap(), "-2");
     }

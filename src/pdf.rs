@@ -19,13 +19,15 @@ pub enum PdfErrorWrapper {
 pub fn render_pdf_to_png(pdf_bytes: &[u8], dpi: u16) -> Result<Vec<Vec<u8>>, PdfErrorWrapper> {
     let pdfium = Pdfium::default();
 
-    let document = pdfium.load_pdf_from_byte_vec(pdf_bytes.to_vec(), None).map_err(|e| {
-        if e.to_string().contains("invalid") || e.to_string().contains("not a PDF") {
-            PdfErrorWrapper::InvalidPdf
-        } else {
-            PdfErrorWrapper::Pdfium(e)
-        }
-    })?;
+    let document = pdfium
+        .load_pdf_from_byte_vec(pdf_bytes.to_vec(), None)
+        .map_err(|e| {
+            if e.to_string().contains("invalid") || e.to_string().contains("not a PDF") {
+                PdfErrorWrapper::InvalidPdf
+            } else {
+                PdfErrorWrapper::Pdfium(e)
+            }
+        })?;
 
     let page_count = document.pages().len() as usize;
     let mut pages = Vec::with_capacity(page_count);
@@ -36,7 +38,9 @@ pub fn render_pdf_to_png(pdf_bytes: &[u8], dpi: u16) -> Result<Vec<Vec<u8>>, Pdf
         let width = (page.width().value * scale) as i32;
         let height = (page.height().value * scale) as i32;
 
-        let bitmap = page.render(width, height, None).map_err(PdfErrorWrapper::Pdfium)?;
+        let bitmap = page
+            .render(width, height, None)
+            .map_err(PdfErrorWrapper::Pdfium)?;
         let img = bitmap.as_image();
 
         let mut buf = Vec::new();

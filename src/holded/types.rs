@@ -151,7 +151,10 @@ pub struct NewDocumentItem {
     pub unit_price: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taxes: Option<Vec<String>>,
-    #[serde(rename = "accountingAccountId", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "accountingAccountId",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub accounting_account_id: Option<String>,
     #[serde(rename = "discountPercent", skip_serializing_if = "Option::is_none")]
     pub discount_percent: Option<String>,
