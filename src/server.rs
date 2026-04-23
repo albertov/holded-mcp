@@ -421,6 +421,10 @@ impl HoldedMcp {
         params: &crate::tools::composite::FindOrCreateSupplierParams,
     ) -> Result<String, String> {
         let contact = self.client.search_contact_by_nif(&params.nif).await;
+        let contact = match contact {
+            Some(c) => Some(c),
+            None => self.client.search_contact_by_name(&params.name).await,
+        };
 
         let (contact, is_new) = match contact {
             Some(c) => (c, false),
@@ -739,6 +743,10 @@ async fn resolve_or_create_contact(
         client.search_contact_by_nif(nif).await
     } else {
         None
+    };
+    let existing = match existing {
+        Some(c) => Some(c),
+        None => client.search_contact_by_name(&params.contact_name).await,
     };
 
     if let Some(c) = existing {

@@ -385,7 +385,7 @@ async fn test_finish_invoice_new_contact() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -472,7 +472,7 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -565,7 +565,7 @@ async fn test_finish_invoice_partial_failure() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -652,7 +652,7 @@ async fn test_finish_invoice_numbering_series() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -753,7 +753,7 @@ async fn test_finish_invoice_email_send() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -883,7 +883,7 @@ async fn test_find_or_create_supplier_new() {
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client);
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -922,7 +922,7 @@ async fn test_find_or_create_supplier_returns_input_params_for_new() {
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client);
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     // API returns only _id — no name, no code (simulates real Holded behavior)
     Mock::given(method("POST"))
@@ -1102,7 +1102,7 @@ async fn test_field_mappings() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -1190,7 +1190,7 @@ async fn test_finish_invoice_email_failure() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -1287,7 +1287,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -1401,7 +1401,7 @@ async fn test_finish_invoice_purchaserefund() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -1486,7 +1486,7 @@ async fn test_finish_invoice_creditnote() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
@@ -1571,7 +1571,7 @@ async fn test_finish_invoice_receiptnote() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 1).await;
+    mount_search_contact_new(&server, 2).await;
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/contacts"))
