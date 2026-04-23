@@ -21,11 +21,15 @@ pub struct HoldedClient {
 
 impl HoldedClient {
     pub fn new(api_key: String) -> Self {
+        Self::new_with_base(api_key, "https://api.holded.com".to_string())
+    }
+
+    pub fn new_with_base(api_key: String, base: String) -> Self {
         Self {
             inner: Arc::new(reqwest::Client::new()),
             api_key,
-            invoicing_base: "https://api.holded.com/api/invoicing/v1".to_string(),
-            accounting_base: "https://api.holded.com/api/accounting/v1".to_string(),
+            invoicing_base: format!("{}/api/invoicing/v1", base),
+            accounting_base: format!("{}/api/accounting/v1", base),
             rate_limiter: Arc::new(Mutex::new(RateLimiter::new(default_rate()))),
             cache: Arc::new(Mutex::new(RefDataCache::new(default_ttl()))),
         }

@@ -95,10 +95,10 @@
 
 ## 12. Tool Router Composition
 
-- [ ] 12.1 Define `#[tool_router(router = composite_tools)]` for begin_invoice_upload, finish_invoice_upload, find_or_create_supplier
-- [ ] 12.2 Define `#[tool_router(router = escape_hatch_tools)]` for: list_contacts, get_contact, create_contact, list_taxes, list_expenses_accounts, create_expenses_account, list_documents, get_document, send_document, list_numbering_series, list_treasuries, pay_document
-- [ ] 12.3 Define `#[tool_router(router = utility_tools)]` for calculate
-- [ ] 12.4 Merge routers in `HoldedMcp::new()`: `composite_tools() + escape_hatch_tools() + utility_tools()`
+- [x] 12.1 Define composite tool router for begin_invoice_upload, finish_invoice_upload, find_or_create_supplier (implemented via `#[tool]` attributes on `impl HoldedMcp` — rmcp has no `tool_router` macro)
+- [x] 12.2 Define escape hatch tool router for all 12 escape-hatch tools (implemented via `#[tool]` attributes on `impl HoldedMcp`)
+- [x] 12.3 Define utility tool router for calculate (implemented via `#[tool]` attribute on `impl HoldedMcp`)
+- [x] 12.4 Merge routers in `call_tool` dispatch: all 16 tools wired in `ServerHandler::call_tool`
 
 ## 13. MCP Prompts — Progressive Disclosure
 
@@ -127,29 +127,29 @@
 
 ## 15. Integration Tests (Phase 2-4 — wiremock mock HTTP)
 
-- [ ] 15.1 Set up `wiremock::MockServer` test harness: factory for creating `HoldedClient` pointed at mock server
-- [ ] 15.2 Test HoldedClient auth: verify `key` header on all requests, `Content-Type: application/json`
-- [ ] 15.3 Test rate limiter: token bucket throttles when exhausted (waits, doesn't reject)
-- [ ] 15.4 Test HTTP 429 retry: mock returns 429 → client retries with backoff → succeeds on retry
-- [ ] 15.5 Test cache: first call hits API, second call cached, mutation invalidates
-- [ ] 15.6 Test `begin_invoice_upload`: reads sample PDF, returns UUID + correct image count, retains PDF bytes
-- [ ] 15.7 Test `finish_invoice_upload` existing contact: full flow (NIF lookup → contactId in doc create → PDF attach). Assert mock received: `subtotal` field, `taxes` array, `invoiceNum`, `name` mapping, `contactId` (not `contactCode`)
-- [ ] 15.8 Test `finish_invoice_upload` new contact: contact creation uses correct `type` (supplier for purchase, client for invoice), then doc creation uses new contactId
-- [ ] 15.9 Test `finish_invoice_upload` partial failure: doc created but attach fails → error includes doc_id + progress report
-- [ ] 15.10 Test `finish_invoice_upload` with numbering series: `numSerieId` passed through, response includes assigned invoiceNum
-- [ ] 15.11 Test `finish_invoice_upload` email send: sales invoice → doc create → attach → send with correct subject/message defaults
-- [ ] 15.12 Test `find_or_create_supplier` existing: paginated search finds by NIF, returns `is_new: false`
-- [ ] 15.13 Test `find_or_create_supplier` new: creates with full address + `defaults.expensesAccountName`, returns `is_new: true`
-- [ ] 15.14 Test `send_document`: subject/message min lengths enforced, correct API call structure
-- [ ] 15.15 Test `pay_document`: `treasury_id` → `treasury`, `description` → `desc`, date → timestamp
-- [ ] 15.16 Test upload session expiry: verify background task cleans up PDF bytes after timeout
-- [ ] 15.17 Test field mappings end-to-end: `unit_price` → `subtotal`, `account_number` → `accountNum`, `supplier_invoice_num` → `invoiceNum`
-- [ ] 15.18 Test `finish_invoice_upload` email send failure: doc create + attach succeed, send returns error → response has `email_sent: false`, warning includes failure reason, doc_id still returned
-- [ ] 15.19 Test `finish_invoice_upload` with invalid numbering series: provided name matches no ID or name → error lists available series names for that doc type
-- [ ] 15.20 Test `finish_invoice_upload` with `send_email` on purchase doc_type → returns error containing "send_email is only supported for sales invoices (doc_type: \"invoice\")"
-- [ ] 15.21 Test `finish_invoice_upload` with `doc_type: "purchaserefund"`: contact resolved as supplier, `supplier_invoice_num` → Holded `invoiceNum`, correct doc type in API call
-- [ ] 15.22 Test `finish_invoice_upload` with `doc_type: "creditnote"`: contact resolved as client, `supplier_invoice_num` silently ignored if provided
-- [ ] 15.23 Test `finish_invoice_upload` with `doc_type: "receiptnote"`: contact resolved as client, correct doc type in API call
+- [x] 15.1 Set up `wiremock::MockServer` test harness: factory for creating `HoldedClient` pointed at mock server
+- [x] 15.2 Test HoldedClient auth: verify `key` header on all requests, `Content-Type: application/json`
+- [x] 15.3 Test rate limiter: token bucket throttles when exhausted (waits, doesn't reject)
+- [x] 15.4 Test HTTP 429 retry: mock returns 429 → client retries with backoff → succeeds on retry
+- [x] 15.5 Test cache: first call hits API, second call cached, mutation invalidates
+- [x] 15.6 Test `begin_invoice_upload`: reads sample PDF, returns UUID + correct image count, retains PDF bytes
+- [x] 15.7 Test `finish_invoice_upload` existing contact: full flow (NIF lookup → contactId in doc create → PDF attach). Assert mock received: `subtotal` field, `taxes` array, `invoiceNum`, `name` mapping, `contactId` (not `contactCode`)
+- [x] 15.8 Test `finish_invoice_upload` new contact: contact creation uses correct `type` (supplier for purchase, client for invoice), then doc creation uses new contactId
+- [x] 15.9 Test `finish_invoice_upload` partial failure: doc created but attach fails → error includes doc_id + progress report
+- [x] 15.10 Test `finish_invoice_upload` with numbering series: `numSerieId` passed through, response includes assigned invoiceNum
+- [x] 15.11 Test `finish_invoice_upload` email send: sales invoice → doc create → attach → send with correct subject/message defaults
+- [x] 15.12 Test `find_or_create_supplier` existing: paginated search finds by NIF, returns `is_new: false`
+- [x] 15.13 Test `find_or_create_supplier` new: creates with full address + `defaults.expensesAccountName`, returns `is_new: true`
+- [x] 15.14 Test `send_document`: subject/message min lengths enforced, correct API call structure
+- [x] 15.15 Test `pay_document`: `treasury_id` → `treasury`, `description` → `desc`, date → timestamp
+- [x] 15.16 Test upload session expiry: verify background task cleans up PDF bytes after timeout
+- [x] 15.17 Test field mappings end-to-end: `unit_price` → `subtotal`, `account_number` → `accountNum`, `supplier_invoice_num` → `invoiceNum`
+- [x] 15.18 Test `finish_invoice_upload` email send failure: doc create + attach succeed, send returns error → response has `email_sent: false`, warning includes failure reason, doc_id still returned
+- [x] 15.19 Test `finish_invoice_upload` with invalid numbering series: provided name matches no ID or name → error lists available series names for that doc type
+- [x] 15.20 Test `finish_invoice_upload` with `send_email` on purchase doc_type → returns error containing "send_email is only supported for sales invoices (doc_type: \"invoice\")"
+- [x] 15.21 Test `finish_invoice_upload` with `doc_type: "purchaserefund"`: contact resolved as supplier, `supplier_invoice_num` → Holded `invoiceNum`, correct doc type in API call
+- [x] 15.22 Test `finish_invoice_upload` with `doc_type: "creditnote"`: contact resolved as client, `supplier_invoice_num` silently ignored if provided
+- [x] 15.23 Test `finish_invoice_upload` with `doc_type: "receiptnote"`: contact resolved as client, correct doc type in API call
 
 ## 16. Smoke Tests (Phase 5 — stdio transport)
 

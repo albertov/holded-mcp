@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::model::{
@@ -8,7 +8,6 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, tool};
-use tokio::sync::Mutex;
 
 use crate::date::IsoDate;
 use crate::holded::client::HoldedClient;
@@ -44,7 +43,7 @@ impl HoldedMcp {
             loop {
                 interval.tick().await;
                 let now = std::time::Instant::now();
-                let mut uploads = uploads.lock().await;
+                let mut uploads = uploads.lock().unwrap();
                 let expired: Vec<_> = uploads
                     .iter()
                     .filter(|(_, v)| {
@@ -58,6 +57,24 @@ impl HoldedMcp {
                 }
             }
         });
+    }
+
+    pub fn insert_pending_upload_sync(
+        &self,
+        uuid: uuid::Uuid,
+        pdf_bytes: Vec<u8>,
+        filename: String,
+    ) {
+        let mut uploads = self.pending_uploads.lock().unwrap();
+        uploads.insert(
+            uuid,
+            PendingUpload {
+                id: uuid,
+                pdf_bytes,
+                filename,
+                created_at: std::time::Instant::now(),
+            },
+        );
     }
 }
 
@@ -168,7 +185,7 @@ impl HoldedMcp {
         let page_count = pages.len();
 
         {
-            let mut uploads = self.pending_uploads.lock().await;
+            let mut uploads = self.pending_uploads.lock().unwrap();
             uploads.insert(
                 uuid,
                 PendingUpload {
@@ -206,7 +223,7 @@ impl HoldedMcp {
             uuid::Uuid::parse_str(&params.uuid).map_err(|e| format!("Invalid UUID: {}", e))?;
 
         let upload = {
-            let mut uploads = self.pending_uploads.lock().await;
+            let mut uploads = self.pending_uploads.lock().unwrap();
             uploads.remove(&uuid).ok_or_else(|| {
                 "Upload session not found or expired. Call begin_invoice_upload again.".to_string()
             })?

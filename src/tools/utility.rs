@@ -6,7 +6,7 @@ use thiserror::Error;
 #[cfg(test)]
 use proptest::prelude::*;
 #[cfg(test)]
-use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
+use rust_decimal::prelude::FromPrimitive;
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
