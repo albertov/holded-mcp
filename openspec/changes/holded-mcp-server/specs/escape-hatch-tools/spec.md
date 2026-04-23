@@ -61,7 +61,7 @@ The system SHALL provide a `create_contact` tool that creates a new contact in H
 - **WHEN** the agent calls `create_contact` with name, NIF, type "supplier", and billing address
 - **THEN** the server SHALL create the contact via `POST /contacts`
 - **AND** the server SHALL invalidate the contacts cache
-- **AND** the server SHALL return `{ "id": "...", "status": 1 }`
+- **AND** the server SHALL return `{ "id": "...", "status": 1, "info": "Created" }`
 
 #### Scenario: Create client contact
 - **WHEN** the agent calls `create_contact` with type "client"
@@ -106,7 +106,7 @@ The system SHALL provide a `create_expenses_account` tool.
 - **WHEN** the agent calls `create_expenses_account` with name, description, and account_number
 - **THEN** the server SHALL create the account via `POST /expensesaccounts` with fields `name`, `desc`, `accountNum`
 - **AND** the server SHALL invalidate the expenses accounts cache
-- **AND** the server SHALL return `{ "id": "...", "status": 1 }`
+- **AND** the server SHALL return `{ "id": "...", "status": 1, "info": "Created" }`
 
 ### Requirement: List documents
 The system SHALL provide a `list_documents` tool that returns documents of a given type with optional filters.
@@ -114,16 +114,29 @@ The system SHALL provide a `list_documents` tool that returns documents of a giv
 **Parameters:**
 | Name | Type | Required | Holded API field |
 |------|------|----------|-----------------|
-| `doc_type` | String | Yes | URL path parameter (`/documents/{docType}`) — one of: `"invoice"`, `"purchase"`, `"creditnote"`, `"salesreceipt"`, `"salesorder"`, `"proform"`, `"waybill"`, `"estimate"`, `"purchaseorder"`, `"purchaserefund"`, `"salesrefund"` |
+| `doc_type` | String | Yes | URL path parameter (`/documents/{docType}`) — one of: `"invoice"`, `"purchase"`, `"creditnote"`, `"receiptnote"`, `"salesreceipt"`, `"salesorder"`, `"proform"`, `"waybill"`, `"estimate"`, `"purchaseorder"`, `"purchaserefund"`. NOTE: `"receiptnote"` appears in Holded's docs overview but not in the API path parameter docs — verify against live API. |
 | `date_from` | String | No | `starttmp` query parameter (converted from ISO 8601 to Unix timestamp at midnight UTC) |
 | `date_to` | String | No | `endtmp` query parameter (converted from ISO 8601 to Unix timestamp at midnight UTC) |
 | `paid` | String | No | `paid` query parameter — `"unpaid"` → `0`, `"paid"` → `1`, `"partial"` → `2` |
 | `contact_id` | String | No | `contactid` query parameter |
 | `page` | Integer | No | `page` query parameter (1-indexed, 500 items per page) |
 
+**Response field mapping:**
+| MCP output field | Holded API field | Notes |
+|-----------------|-----------------|-------|
+| `id` | `id` | Document ObjectId |
+| `contact_name` | `contactName` | |
+| `date` | `date` | Convert from Unix timestamp to ISO 8601 |
+| `due_date` | `dueDate` | Convert from Unix timestamp to ISO 8601 |
+| `total` | `total` | |
+| `subtotal` | `subtotal` | |
+| `doc_number` | `docNumber` | Holded-assigned display number |
+| `currency` | `currency` | |
+| `paid_status` | Derived | `paymentsTotal >= total` → `"paid"`, `paymentsTotal > 0` → `"partial"`, else `"unpaid"` |
+
 #### Scenario: List purchase invoices
 - **WHEN** the agent calls `list_documents` with `doc_type: "purchase"`
-- **THEN** the server SHALL return purchase invoices with id, contact_name, date (ISO 8601), total, paid status, and doc_number
+- **THEN** the server SHALL return purchase invoices with the fields described in the response field mapping table above
 
 #### Scenario: Filter by date range
 - **WHEN** the agent provides `date_from` and/or `date_to` (ISO 8601 strings)
@@ -161,9 +174,18 @@ The system SHALL provide a `list_numbering_series` tool that returns configured 
 |------|------|----------|-----------------|
 | `doc_type` | String | Yes | URL path parameter (`/numberingseries/{type}`) — known types: `"invoice"`, `"salesOrder"`. `"purchase"` is assumed but unverified. |
 
+**Response field mapping:**
+| MCP output field | Holded API field | Notes |
+|-----------------|-----------------|-------|
+| `id` | `id` | Series ObjectId |
+| `name` | `name` | Display name |
+| `format` | `format` | Pattern string, e.g. `"F26%%%%" ` |
+| `last_used` | `last` | Last used number in series |
+| `type` | `type` | |
+
 #### Scenario: List numbering series for invoices
 - **WHEN** the agent calls `list_numbering_series` with `doc_type: "invoice"`
-- **THEN** the server SHALL call `GET /numberingseries/invoice` and return all series with id, name, format pattern (e.g., `"F26%%%%"`), last used number, and type
+- **THEN** the server SHALL call `GET /numberingseries/invoice` and return all series with the fields described in the response field mapping table above
 
 #### Scenario: List numbering series for purchases
 - **WHEN** the agent calls `list_numbering_series` with `doc_type: "purchase"`
@@ -173,9 +195,22 @@ The system SHALL provide a `list_numbering_series` tool that returns configured 
 ### Requirement: List treasuries
 The system SHALL provide a `list_treasuries` tool that returns bank/treasury accounts. This tool takes no parameters.
 
+**Response field mapping:**
+| MCP output field | Holded API field | Notes |
+|-----------------|-----------------|-------|
+| `id` | `id` | Treasury ObjectId |
+| `name` | `name` | Display name |
+| `type` | `type` | |
+| `balance` | `balance` | |
+| `account_number` | `accountNumber` | |
+| `iban` | `iban` | |
+| `swift` | `swift` | SWIFT/BIC code |
+| `bank` | `bank` | Bank entity name |
+| `bank_name` | `bankname` | Bank display name |
+
 #### Scenario: List all treasuries
 - **WHEN** the agent calls `list_treasuries`
-- **THEN** the server SHALL return all treasury accounts with id, name, type, balance, account_number (Holded field: `accountNumber`), iban, and bank_name (Holded field: `bankname`)
+- **THEN** the server SHALL return all treasury accounts with the fields described in the response field mapping table above
 
 ### Requirement: Pay document
 The system SHALL provide a `pay_document` tool that records a payment against a document.
@@ -186,7 +221,7 @@ The system SHALL provide a `pay_document` tool that records a payment against a 
 | `doc_type` | String | Yes | URL path parameter |
 | `document_id` | String | Yes | URL path parameter |
 | `date` | String | Yes | `date` (converted from ISO 8601 to Unix timestamp at midnight UTC) |
-| `amount` | Number | Yes | `amount` |
+| `amount` | String | Yes | `amount` — decimal string with dot separator, e.g. `"1234.56"`. See Design D15. |
 | `treasury_id` | String | No | `treasury` (NOTE: Holded API field is `treasury`, not `treasury_id`) |
 | `description` | String | No | `desc` |
 
@@ -209,17 +244,20 @@ The system SHALL provide a `send_document` tool that sends a document by email. 
 | `doc_type` | String | Yes | URL path parameter |
 | `document_id` | String | Yes | URL path parameter |
 | `emails` | String | Yes | `emails` (comma-separated) |
-| `subject` | String | No | `subject` (min 10 chars; default: `"Invoice {doc_number}"`) |
-| `message` | String | No | `message` (min 20 chars; default: `"Please find attached document {doc_number}."`) |
+| `subject` | String | No | `subject` (min 10 chars). If omitted, not sent to Holded — Holded uses its own default. |
+| `message` | String | No | `message` (min 20 chars). If omitted, not sent to Holded — Holded uses its own default. |
 
-#### Scenario: Send document by email
-- **WHEN** the agent calls `send_document` with doc_type, document_id, and emails
-- **THEN** the server SHALL call `POST /documents/{docType}/{documentId}/send` with the provided or default subject and message
+#### Scenario: Send document by email with subject and message
+- **WHEN** the agent calls `send_document` with doc_type, document_id, emails, subject, and message
+- **THEN** the server SHALL validate minimum lengths (subject ≥ 10 chars, message ≥ 20 chars)
+- **AND** the server SHALL call `POST /documents/{docType}/{documentId}/send` with the provided values
 - **AND** the server SHALL return `{ "status": 1, "info": "Document sent" }`
 
-#### Scenario: Custom subject and message
-- **WHEN** the agent provides custom subject and message
-- **THEN** the server SHALL validate minimum lengths (subject ≥ 10 chars, message ≥ 20 chars) and pass them through
+#### Scenario: Send document by email without subject or message
+- **WHEN** the agent calls `send_document` with doc_type, document_id, and emails only (no subject or message)
+- **THEN** the server SHALL call the Holded send endpoint with only `emails` in the body
+- **AND** Holded SHALL use its own default email template
+- **AND** the server SHALL return `{ "status": 1, "info": "Document sent" }`
 
 ### Requirement: Decimal-precise calculator
 The system SHALL provide a `calculate` tool that evaluates arithmetic expressions using exact decimal math (not floating point). This tool exists because LLMs cannot be trusted with financial arithmetic. Uses `rust_decimal` for 128-bit decimal precision.

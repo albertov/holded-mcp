@@ -16,7 +16,7 @@ The system SHALL provide a `begin_invoice_upload` tool that accepts a local PDF 
 - **WHEN** the agent calls `begin_invoice_upload` with a file path (e.g., `"/tmp/invoice.pdf"`)
 - **THEN** the server SHALL read the file into memory
 - **AND** the server SHALL generate a UUID for this upload session
-- **AND** the server SHALL convert each PDF page to a PNG image
+- **AND** the server SHALL convert each PDF page to a PNG image at 300 DPI
 - **AND** the server SHALL return the text block and image blocks as described above
 - **AND** the server SHALL retain the PDF bytes in memory keyed by the UUID
 
@@ -38,7 +38,7 @@ The system SHALL provide a `finish_invoice_upload` tool that accepts a UUID (fro
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `uuid` | String | Yes | UUID from `begin_invoice_upload` |
-| `doc_type` | String | Yes | `"purchase"` or `"invoice"` (sales) |
+| `doc_type` | String | Yes | One of: `"purchase"`, `"invoice"` (sales), `"purchaserefund"`, `"creditnote"` (sales refund), `"receiptnote"` (ticket sales refund) |
 | `contact_name` | String | Yes | Supplier/client name |
 | `contact_nif` | String | No | NIF/CIF/VAT number. Required for EU suppliers. |
 | `contact_address` | String | No | Street address |
@@ -46,33 +46,44 @@ The system SHALL provide a `finish_invoice_upload` tool that accepts a UUID (fro
 | `contact_postal_code` | String | No | Postal code |
 | `contact_province` | String | No | Province/state |
 | `contact_country` | String | No | Country name. Maps to `billAddress.country` on contact creation. NOTE: Holded expects `billAddress.country` — the accepted format (name vs ISO code) should be verified against the live API. |
-| `supplier_invoice_num` | String | No | The supplier's original invoice number (for purchases — read from the PDF). Maps to Holded `invoiceNum` field in the create-document request body. |
-| `date` | String | Yes | Invoice date, ISO 8601 (`"2026-02-12"`) |
-| `due_date` | String | No | Due date, ISO 8601 |
+| `supplier_invoice_num` | String | No | The supplier's original invoice/refund number (for purchase-side doc types: `"purchase"`, `"purchaserefund"` — read from the PDF). Maps to Holded `invoiceNum` field in the create-document request body. If provided for a sales-side doc type, the server SHALL silently ignore it. |
+| `date` | String | Yes | Invoice date, ISO 8601 (`"2026-02-12"`). Maps to Holded `date` field (converted to Unix timestamp at midnight UTC). |
+| `due_date` | String | No | Due date, ISO 8601. Maps to Holded `dueDate` field (converted to Unix timestamp at midnight UTC). |
 | `notes` | String | No | General invoice notes |
 | `items` | Array | Yes | Line items (see below) |
 | `expenses_account` | String | No | Expense account name or account number — resolved to `accountingAccountId` (the Holded ObjectId, not `accNum`) on each line item |
 | `numbering_series` | String | No | Numbering series name or ID — resolved to `numSerieId` for tax-compliant sequential numbering |
 | `currency` | String | No | ISO currency code lowercase (e.g., `"eur"`, `"usd"`) |
-| `send_email` | String | No | For sales invoices only: email address to send the document to after creation |
+| `send_email` | String | No | For sales invoices only (`doc_type: "invoice"`): email address to send the document to after creation. Error if used with any other doc_type. |
+
+**Contact type derivation by `doc_type`:**
+| `doc_type` | Contact type | Side | `supplier_invoice_num` | `send_email` |
+|------------|-------------|------|----------------------|-------------|
+| `"purchase"` | `"supplier"` | Purchase | ✓ (supplier's invoice number) | ✗ error |
+| `"purchaserefund"` | `"supplier"` | Purchase | ✓ (supplier's refund number) | ✗ error |
+| `"invoice"` | `"client"` | Sales | N/A | ✓ allowed |
+| `"creditnote"` | `"client"` | Sales | N/A | ✗ error |
+| `"receiptnote"` | `"client"` | Sales | N/A | ✗ error |
 
 **Line item fields (`items` array):**
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | `description` | String | Yes | Line item description. Maps to Holded `name` field. |
-| `units` | Number | Yes | Quantity |
-| `unit_price` | Number | Yes | Price per unit. Maps to Holded `subtotal` field on the request item. |
-| `vat_percent` | Number | No | VAT percentage (e.g., `21`). Resolved to a tax key. |
-| `retention_percent` | Number | No | Retention/IRPF percentage (e.g., `15`). Resolved to a tax key. |
-| `discount` | Number | No | Discount percentage |
+| `units` | String | Yes | Quantity. Decimal string with dot separator, e.g. `"3"` or `"1.5"`. |
+| `unit_price` | String | Yes | Price per unit. Decimal string with dot separator, e.g. `"1234.56"`. Maps to Holded `subtotal` field. |
+| `vat_percent` | String | No | VAT percentage, e.g. `"21"`. Resolved to a tax key. |
+| `retention_percent` | String | No | Retention/IRPF percentage, e.g. `"15"`. Resolved to a tax key. |
+| `discount` | String | No | Discount percentage, e.g. `"10"`. |
+
+**Decimal format convention:** All numeric string fields use dot as decimal separator, no thousands separator. Example: `"1234.56"`, never `"1.234,56"` or `"1,234.56"`. The server SHALL reject strings containing commas or non-numeric characters (except dot and leading minus) with a clear error message. See Design D15.
 
 **Tax key resolution algorithm:** The server SHALL use the `taxes` array field (NOT the `tax` integer field) on each line item when sending to the Holded create-document API. This is the only way to specify both IVA and retention (IRPF) simultaneously.
 
 Resolution steps:
 1. Fetch tax list from Holded (using cache when available)
-2. Determine scope prefix from `doc_type`: `"purchase"` → `p_`, `"invoice"` (sales) → `s_`
-3. For `vat_percent`: find the tax entry where `scope` matches, `group` = `"iva"`, and `amount` equals the given percentage (as string comparison, e.g., `"21"`)
-4. For `retention_percent`: find the tax entry where `scope` matches, `group` = `"retention"`, and `amount` equals the given percentage
+2. Determine scope value from `doc_type`: purchase-side (`"purchase"`, `"purchaserefund"`) → `"purchases"`, sales-side (`"invoice"`, `"creditnote"`, `"receiptnote"`) → `"sales"` (these match the Holded tax entry `scope` field values)
+3. For `vat_percent`: find the tax entry where `scope` field equals the determined scope value, `group` = `"iva"`, and `amount` numerically equals the given percentage (parse both as `Decimal` — e.g., agent's `"21.0"` matches Holded's `"21"`)
+4. For `retention_percent`: find the tax entry where `scope` field equals the determined scope value, `group` = `"retention"`, and `amount` numerically equals the given percentage
 5. Combine matched tax keys into a single `taxes` array per item (e.g., `["p_iva_21", "p_ret_15"]` for a purchase with 21% IVA and 15% retention)
 6. If no matching tax key is found for a given percentage, return an error identifying the unresolved tax (do NOT silently omit it)
 
@@ -87,9 +98,11 @@ Resolution steps:
   "contact_id": "5ac3a7b68fbd9d000f07e237",
   "contact_created": false,
   "total": "1351.79",
+  "email_sent": null,
   "warnings": []
 }
 ```
+The `email_sent` field is `true` when email was sent successfully, `false` when send was attempted but failed (with details in `warnings`), and `null` when no email send was requested.
 The `total` field SHALL be computed client-side from the line items using exact decimal arithmetic (`rust_decimal`). For each line item:
 1. `base = unit_price * units`
 2. `discounted = base * (1 - discount/100)` (if discount provided, else `discounted = base`)
@@ -97,7 +110,7 @@ The `total` field SHALL be computed client-side from the line items using exact 
 4. `with_retention = with_vat - discounted * (retention_percent/100)` (if retention_percent provided, else `with_retention = with_vat`)
 5. `total = sum of with_retention across all items`
 
-If the Holded create-document response includes a `total` field, the server SHALL prefer it over the client-side computation. The `invoice_num` is Holded's auto-assigned number from the numbering series.
+If the Holded create-document response includes a `total` field, the server SHALL prefer it over the client-side computation. The `invoice_num` SHALL be read from the `invoiceNum` field in the Holded create-document response (Holded auto-assigns the next number from the numbering series).
 
 **Output convention:** All MCP tool output fields SHALL use snake_case. Holded API camelCase fields SHALL be mapped to snake_case in tool responses.
 
@@ -123,11 +136,33 @@ If the Holded create-document response includes a `total` field, the server SHAL
 - **AND** the server SHALL proceed with document creation (using the new contact's ID) and PDF attachment
 - **AND** the result SHALL include `contact_created: true`
 
+#### Scenario: Successful purchase refund upload
+- **WHEN** the agent calls `finish_invoice_upload` with `doc_type: "purchaserefund"`, supplier NIF, and the supplier's refund number in `supplier_invoice_num`
+- **THEN** the server SHALL resolve or create the contact with `type: "supplier"` (same as `"purchase"`)
+- **AND** the server SHALL create a `purchaserefund` document with the `invoiceNum` set to the supplier's refund number
+- **AND** the server SHALL attach the retained PDF
+
+#### Scenario: Successful credit note (sales refund) upload
+- **WHEN** the agent calls `finish_invoice_upload` with `doc_type: "creditnote"`
+- **THEN** the server SHALL resolve or create the contact with `type: "client"` (same as `"invoice"`)
+- **AND** the server SHALL create a `creditnote` document
+- **AND** the server SHALL attach the retained PDF
+
+#### Scenario: Successful receipt note (ticket sales refund) upload
+- **WHEN** the agent calls `finish_invoice_upload` with `doc_type: "receiptnote"`
+- **THEN** the server SHALL resolve or create the contact with `type: "client"` (same as `"invoice"`)
+- **AND** the server SHALL create a `receiptnote` document
+- **AND** the server SHALL attach the retained PDF
+
 #### Scenario: Successful sales invoice upload with email send
 - **WHEN** the agent calls `finish_invoice_upload` with `doc_type: "invoice"` and a `send_email` address
 - **THEN** the server SHALL create the sales invoice, attach the PDF
-- **AND** the server SHALL send the document via `POST /documents/invoice/{documentId}/send` with a default subject of `"Invoice {invoice_num}"` and a default message of `"Please find attached document {invoice_num}."`
+- **AND** the server SHALL send the document via `POST /documents/invoice/{documentId}/send` with a default subject of `"Invoice {invoice_num}"` and a default message of `"Please find attached document {invoice_num}."` (where `{invoice_num}` is replaced with the actual Holded-assigned invoice number from the create-document response)
 - **AND** the result SHALL include `"email_sent": true`
+
+#### Scenario: Email send rejected for non-sales doc types
+- **WHEN** the agent calls `finish_invoice_upload` with `send_email` and `doc_type` is not `"invoice"` (e.g., `"purchase"`)
+- **THEN** the server SHALL return an error: "send_email is only supported for sales invoices (doc_type: \"invoice\"). Remove send_email and retry, or use send_document as an escape hatch after creation."
 
 #### Scenario: Invalid or expired UUID
 - **WHEN** the agent calls `finish_invoice_upload` with a UUID that does not exist or has expired
@@ -150,7 +185,12 @@ If the Holded create-document response includes a `total` field, the server SHAL
 
 #### Scenario: Numbering series for tax-compliant sequential numbers
 - **WHEN** the agent provides a `numbering_series` field (name or ID)
-- **THEN** the server SHALL resolve it to a `numSerieId` and pass it to the Holded create document endpoint
+- **THEN** the server SHALL resolve it to a `numSerieId` using the following algorithm:
+  1. Fetch numbering series for the document type via `GET /numberingseries/{docType}` (using cache when available)
+  2. Try exact match by `id`
+  3. If no ID match, try case-insensitive match by `name`
+  4. If no match found, return an error listing the available series names for that document type
+- **AND** the server SHALL pass the resolved `numSerieId` to the Holded create document endpoint
 - **AND** Holded SHALL auto-generate the next sequential number in that series
 
 #### Scenario: Default numbering series
@@ -160,7 +200,7 @@ If the Holded create-document response includes a `total` field, the server SHAL
 #### Scenario: Invoice number in response
 - **WHEN** a document is created successfully (any doc_type)
 - **THEN** the response SHALL always include the `invoice_num` assigned by Holded's numbering series
-- **AND** for purchase invoices, the response SHALL also include the `supplier_invoice_num` as provided by the agent
+- **AND** for purchase-side doc types (`"purchase"`, `"purchaserefund"`), the response SHALL also include the `supplier_invoice_num` as provided by the agent
 
 ### Requirement: Find or create supplier
 The system SHALL provide a `find_or_create_supplier` tool that searches for a contact by NIF and creates one with full details if not found.

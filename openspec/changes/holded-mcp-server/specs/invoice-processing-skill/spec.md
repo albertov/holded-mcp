@@ -1,24 +1,24 @@
 ## ADDED Requirements
 
-### Requirement: Skill targets 32B multimodal models
-The invoice processing skill SHALL be designed to be executable by a 32B parameter multimodal model with Sonnet 3.5-equivalent capabilities. Instructions SHALL be explicit and unambiguous. The skill SHALL rely on MCP tools for all non-vision work.
+### Requirement: Invoice processing prompt targets 32B multimodal models
+The `process_invoice` MCP prompt SHALL be designed to be executable by a 32B parameter multimodal model with Sonnet 3.5-equivalent capabilities. Instructions SHALL be explicit and unambiguous. The prompt SHALL rely on MCP tools for all non-vision work.
 
-#### Scenario: Skill instruction clarity
-- **WHEN** the skill is loaded by a 32B multimodal model
-- **THEN** the skill instructions SHALL use simple, direct language
-- **AND** the skill SHALL specify the exact tool call sequence (begin → extract → finish)
-- **AND** the skill SHALL not require multi-step reasoning chains beyond vision extraction and tool invocation
+#### Scenario: Prompt instruction clarity
+- **WHEN** the model receives the `process_invoice` prompt
+- **THEN** the instructions SHALL use simple, direct language
+- **AND** the prompt SHALL specify the exact tool call sequence (begin → extract → finish)
+- **AND** the prompt SHALL not require multi-step reasoning chains beyond vision extraction and tool invocation
 
 ### Requirement: MCP server is the only required toolset
-The skill SHALL require only the holded-mcp MCP server tools and the model's built-in vision capability. No external scripts, Python dependencies, or other tooling SHALL be needed.
+The prompt SHALL require only the holded-mcp MCP server tools and the model's built-in vision capability. No external scripts, Python dependencies, or other tooling SHALL be needed.
 
 #### Scenario: No external dependencies
-- **WHEN** the agent processes an invoice using the skill
+- **WHEN** the agent processes an invoice using the prompt
 - **THEN** the agent SHALL use only `begin_invoice_upload`, `finish_invoice_upload`, and optionally escape-hatch tools from the holded-mcp server
 - **AND** the agent SHALL NOT invoke any external scripts or commands
 
 ### Requirement: Two-phase invoice processing workflow
-The skill SHALL prescribe a two-phase workflow: begin (get images) then finish (submit data).
+The prompt SHALL prescribe a two-phase workflow: begin (get images) then finish (submit data).
 
 #### Scenario: Complete purchase invoice workflow
 - **WHEN** the agent is asked to process a purchase invoice PDF
@@ -32,8 +32,22 @@ The skill SHALL prescribe a two-phase workflow: begin (get images) then finish (
 - **WHEN** the agent is asked to process a sales invoice
 - **THEN** the agent SHALL follow the same two-phase workflow with `doc_type: "invoice"`
 
+#### Scenario: Complete purchase refund workflow
+- **WHEN** the agent is asked to process a purchase refund / supplier credit note PDF
+- **THEN** the agent SHALL follow the same two-phase workflow with `doc_type: "purchaserefund"`
+- **AND** the agent SHALL extract the supplier's refund/credit note number into `supplier_invoice_num`
+
+#### Scenario: Complete sales refund (credit note) workflow
+- **WHEN** the agent is asked to process a sales refund or credit note
+- **THEN** the agent SHALL follow the same two-phase workflow with `doc_type: "creditnote"`
+
+#### Scenario: Complete ticket sales refund (receipt note) workflow
+- **WHEN** the agent is asked to process a ticket sales refund or receipt note
+- **THEN** the agent SHALL follow the same two-phase workflow with `doc_type: "receiptnote"`
+- **NOTE**: `receiptnote` is listed in Holded's document type overview but not in the API path parameter docs. Verify against the live API.
+
 ### Requirement: Supplier identification rules
-The skill SHALL include rules for correctly identifying the supplier (seller) versus the buyer on an invoice, consistent with the existing `facturas-compras-holded` skill's rules.
+The prompt SHALL include rules for correctly identifying the supplier (seller) versus the buyer on an invoice, consistent with the existing `facturas-compras-holded` skill's rules.
 
 #### Scenario: Supplier is the issuer
 - **WHEN** the agent reads an invoice image
@@ -47,15 +61,16 @@ The skill SHALL include rules for correctly identifying the supplier (seller) ve
 - **AND** the agent SHALL check header, footer, sidebar, and fine print
 
 ### Requirement: Data extraction rules
-The skill SHALL include rules for correct data formatting.
+The prompt SHALL include rules for correct data formatting per the decimal wire format convention (Design D15).
 
 #### Scenario: Date format
 - **WHEN** the agent extracts dates from the invoice
 - **THEN** the agent SHALL provide them in ISO 8601 format (`YYYY-MM-DD`) as required by the MCP tools
 
 #### Scenario: Decimal format
-- **WHEN** the agent extracts monetary amounts
-- **THEN** the agent SHALL use dot as decimal separator (e.g., `4454.34` not `4454,34`)
+- **WHEN** the agent extracts monetary amounts from invoices in any locale (Spanish, American, German, etc.)
+- **THEN** the agent SHALL normalize to dot decimal separator with no thousands separator (e.g., `"4454.34"` not `"4454,34"` or `"4.454,34"`)
+- **AND** the prompt SHALL explicitly state: "Always use dot as decimal separator. Never use comma. Remove thousands separators. Spanish '1.234,56' becomes '1234.56'. American '$1,234.56' becomes '1234.56'."
 
 #### Scenario: Tax as percentage on line items
 - **WHEN** the invoice shows taxes
@@ -63,15 +78,16 @@ The skill SHALL include rules for correct data formatting.
 - **AND** the agent SHALL NOT create separate line items for tax lines
 
 ### Requirement: Arithmetic verification using calculator
-The skill SHALL instruct the agent to verify invoice totals using the `calculate` tool when the total shown on the invoice differs from expected.
+The prompt SHALL instruct the agent to verify line item base amounts using the `calculate` tool. The agent SHALL NOT attempt to compute VAT, discount, or retention — `finish_invoice_upload` handles these using exact decimal arithmetic.
 
-#### Scenario: Total verification
+#### Scenario: Base amount verification
 - **WHEN** the agent has extracted all line items
-- **THEN** the agent SHOULD use the `calculate` tool to verify that the sum of (unit_price * units * (1 + vat%/100)) matches the invoice total
-- **AND** if there is a discrepancy, the agent SHALL flag it in the finish call or report it to the user
+- **THEN** the agent SHOULD use the `calculate` tool to verify that `unit_price × units` matches each line item's subtotal as shown on the invoice
+- **AND** the agent SHALL NOT manually compute VAT, discount, or retention totals — the server handles these with exact decimal arithmetic
+- **AND** if the invoice total looks obviously wrong compared to the visible line items, the agent SHALL flag it to the user rather than adjusting extracted values
 
 ### Requirement: Edge case handling
-The skill SHALL include instructions for common edge cases.
+The prompt SHALL include instructions for common edge cases.
 
 #### Scenario: Unknown supplier
 - **WHEN** the agent cannot find a NIF on the invoice and the supplier is non-EU
@@ -81,10 +97,21 @@ The skill SHALL include instructions for common edge cases.
 - **WHEN** `begin_invoice_upload` returns multiple page images
 - **THEN** the agent SHALL examine ALL pages before extracting data
 
-#### Scenario: Known vendor NIF overrides
-- **WHEN** the invoice is from a known vendor whose NIF is not printed on invoices
-- **THEN** the skill SHALL include a lookup table of known vendor NIFs (e.g., Anthropic → `86-1696045`)
-
 #### Scenario: Ambiguous contact match
 - **WHEN** the agent is unsure which existing contact matches the supplier
 - **THEN** the agent SHALL use `list_contacts` or `get_contact` escape hatches to investigate before proceeding
+
+### Requirement: Exact parameter names in prompt
+The prompt SHALL reference the exact parameter names from the `finish_invoice_upload` tool schema to avoid agent confusion.
+
+#### Scenario: Parameter name consistency
+- **WHEN** the prompt describes what data to extract
+- **THEN** the prompt SHALL use: `unit_price` (not `price`), `contact_nif` (not `nif`), `contact_name` (not `supplier`), `vat_percent` (not `tax`), `description` (not `name`), `supplier_invoice_num` (not `invoice_number`)
+
+### Requirement: Prompt content lives in repository markdown files
+The prompt content SHALL be authored as `.md` files in the `prompts/` directory and embedded into the binary at compile time via `include_str!()`. No SKILL.md or external files.
+
+#### Scenario: Prompt file location
+- **WHEN** the binary is built
+- **THEN** the `process_invoice` prompt content SHALL be read from `prompts/process-invoice.md`
+- **AND** the build SHALL fail if the file is missing (compile-time guarantee from `include_str!()`)

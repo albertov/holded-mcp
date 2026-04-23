@@ -8,7 +8,7 @@ We currently process purchase invoices via a Claude Code skill that generates XL
 - Serves over **stdio** transport (agent and server share filesystem)
 - **Two-phase invoice upload** ensuring document integrity — the agent always sees the exact PDF that gets uploaded:
   - `begin_invoice_upload`: accepts a local PDF file path, retains bytes, converts to PNG images, returns images + correlation UUID
-  - `finish_invoice_upload`: accepts UUID + extracted invoice data, orchestrates contact resolution + document creation + PDF attachment using the retained bytes
+  - `finish_invoice_upload`: accepts UUID + extracted invoice data, orchestrates contact resolution + document creation + PDF attachment using the retained bytes. Supports purchases, sales invoices, purchase refunds, credit notes (sales refunds), and receipt notes (ticket sales refunds).
   - `find_or_create_supplier`: search contacts by NIF, create with full details if missing
 - **12 escape-hatch tools** for investigation and edge cases:
   - `list_contacts`, `get_contact`, `create_contact` (browse/inspect/create contacts)
@@ -31,7 +31,7 @@ We currently process purchase invoices via a Claude Code skill that generates XL
 - `holded-api-client`: Typed HTTP client for Holded's REST API with auth, rate limiting, and caching
 - `composite-tools`: Two-phase invoice upload (begin/finish with UUID correlation for document integrity) and find_or_create_supplier
 - `escape-hatch-tools`: Low-level MCP tools exposing individual Holded API operations for edge cases and a decimal-precise arithmetic calculator for money computations
-- `invoice-processing-skill`: Agent skill for processing purchase/sales invoices via MCP, targeting 32B multimodal models
+- `invoice-processing-skill`: Agent skill for processing purchase/sales invoices and refunds via MCP, targeting 32B multimodal models
 
 ### Modified Capabilities
 
@@ -39,8 +39,9 @@ We currently process purchase invoices via a Claude Code skill that generates XL
 
 ## Impact
 
-- **New binary**: `holded-mcp` Rust crate, depends on `rmcp`, `reqwest`, `tokio`, `serde`, `schemars`
+- **New binary**: `holded-mcp` Rust crate, depends on `rmcp`, `reqwest`, `pdfium-render`, `tokio`, `serde`, `schemars`
+- **Nix flake**: `flake.nix` with devShell, package derivation, treefmt. Binary dynamically links `libpdfium.so` from nixpkgs `pdfium-binaries` via RPATH (see Design D13, D14).
 - **New skill**: Replaces `facturas-compras-holded` XLSX workflow with MCP tool calls
-- **External dependency**: Holded REST API (invoicing v1 + accounting v1)
+- **External dependency**: Holded REST API (invoicing v1 + accounting v1), nixpkgs `pdfium-binaries` (runtime)
 - **Auth**: Requires `HOLDED_API_KEY` environment variable
-- **Deployment**: Local binary, invoked as a child process by the MCP client (e.g., Claude Code)
+- **Deployment**: Local binary, invoked as a child process by the MCP client (e.g., Claude Code). Built and distributed via `nix build`.
