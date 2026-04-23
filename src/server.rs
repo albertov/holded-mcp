@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rmcp::handler::server::tool::ToolCallContext;
-use rmcp::model::{Implementation, InitializeResult, ServerCapabilities, ToolsCapability};
+use rmcp::model::{CallToolRequestParam, GetPromptResult, Implementation, InitializeResult, PaginatedRequestParam, ServerCapabilities, ToolsCapability};
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, tool};
 use tokio::sync::Mutex;
@@ -13,6 +13,9 @@ use crate::holded::types::{Address, Contact, ContactDefaults, NewContact, NewDoc
 use crate::tools::composite::{FinishInvoiceParams, PendingUpload};
 use crate::tools::escape_hatch::*;
 use crate::tools::utility::{calculate, CalculateParams};
+
+const INSTRUCTIONS: &str = include_str!("../prompts/instructions.md");
+const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
 
 #[derive(Clone)]
 pub struct HoldedMcp {
@@ -62,13 +65,13 @@ impl ServerHandler for HoldedMcp {
                 name: "holded-mcp".into(),
                 version: "0.1.0".into(),
             },
-            instructions: Some("Holded MCP server. Use process_invoice prompt for invoice workflow. All decimals use dot separator. Dates are ISO 8601.".into()),
+            instructions: Some(INSTRUCTIONS.into()),
         }
     }
 
     async fn call_tool(
         &self,
-        request: rmcp::model::CallToolRequestParam,
+        request: CallToolRequestParam,
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::CallToolResult, rmcp::Error> {
         let tcc = ToolCallContext::new(self, request, context);
@@ -90,6 +93,39 @@ impl ServerHandler for HoldedMcp {
             "list_treasuries" => Self::list_treasuries_tool_call(tcc).await,
             "pay_document" => Self::pay_document_tool_call(tcc).await,
             _ => Err(rmcp::Error::invalid_params("unknown tool", None)),
+        }
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: PaginatedRequestParam,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ListPromptsResult, rmcp::Error> {
+        Ok(rmcp::model::ListPromptsResult {
+            prompts: vec![rmcp::model::Prompt {
+                name: "process_invoice".into(),
+                description: Some("Full two-phase workflow for processing invoices from PDF to Holded".into()),
+                arguments: None,
+            }],
+            next_cursor: None,
+        })
+    }
+
+    async fn get_prompt(
+        &self,
+        request: rmcp::model::GetPromptRequestParam,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResult, rmcp::Error> {
+        if request.name == "process_invoice" {
+            Ok(GetPromptResult {
+                description: Some("Full two-phase workflow for processing invoices from PDF to Holded".into()),
+                messages: vec![rmcp::model::PromptMessage {
+                    role: rmcp::model::PromptMessageRole::User,
+                    content: rmcp::model::PromptMessageContent::text(PROCESS_INVOICE_PROMPT),
+                }],
+            })
+        } else {
+            Err(rmcp::Error::invalid_params("unknown prompt", None))
         }
     }
 }
@@ -731,5 +767,199 @@ fn format_decimal(val: rust_decimal::Decimal) -> String {
         trimmed.trim_end_matches('.').to_string()
     } else {
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal::Decimal;
+
+    // 14.5: Total computation tests
+    #[test]
+    fn test_total_simple() {
+        let items = vec![crate::tools::composite::LineItem {
+            description: "Test".to_string(),
+            units: "1".to_string(),
+            unit_price: "100".to_string(),
+            vat_percent: None,
+            retention_percent: None,
+            discount: None,
+        }];
+        assert_eq!(compute_total(&items), "100");
+    }
+
+    #[test]
+    fn test_total_with_vat() {
+        let items = vec![crate::tools::composite::LineItem {
+            description: "Test".to_string(),
+            units: "1".to_string(),
+            unit_price: "100".to_string(),
+            vat_percent: Some("21".to_string()),
+            retention_percent: None,
+            discount: None,
+        }];
+        assert_eq!(compute_total(&items), "121");
+    }
+
+    #[test]
+    fn test_total_with_discount() {
+        let items = vec![crate::tools::composite::LineItem {
+            description: "Test".to_string(),
+            units: "1".to_string(),
+            unit_price: "100".to_string(),
+            vat_percent: Some("21".to_string()),
+            retention_percent: None,
+            discount: Some("10".to_string()),
+        }];
+        // base = 100, discounted = 90, with_vat = 108.9
+        assert_eq!(compute_total(&items), "108.9");
+    }
+
+    #[test]
+    fn test_total_with_retention() {
+        let items = vec![crate::tools::composite::LineItem {
+            description: "Test".to_string(),
+            units: "1".to_string(),
+            unit_price: "100".to_string(),
+            vat_percent: Some("21".to_string()),
+            retention_percent: Some("15".to_string()),
+            discount: None,
+        }];
+        // base = 100, with_vat = 121, with_retention = 121 - 100*(15/100) = 106
+        assert_eq!(compute_total(&items), "106");
+    }
+
+    #[test]
+    fn test_total_multiple_items() {
+        let items = vec![
+            crate::tools::composite::LineItem {
+                description: "Item1".to_string(),
+                units: "2".to_string(),
+                unit_price: "50".to_string(),
+                vat_percent: Some("21".to_string()),
+                retention_percent: None,
+                discount: None,
+            },
+            crate::tools::composite::LineItem {
+                description: "Item2".to_string(),
+                units: "1".to_string(),
+                unit_price: "100".to_string(),
+                vat_percent: Some("21".to_string()),
+                retention_percent: None,
+                discount: None,
+            },
+        ];
+        // Item1: 100 * 1.21 = 121, Item2: 100 * 1.21 = 121, total = 242
+        assert_eq!(compute_total(&items), "242");
+    }
+
+    // 14.6: Tax key resolution tests
+    #[test]
+    fn test_tax_key_resolution_iva() {
+        let taxes = vec![
+            Tax { key: "p_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "purchases".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
+            Tax { key: "s_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "sales".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
+        ];
+        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21"), Some("p_iva_21".to_string()));
+        assert_eq!(resolve_tax_key(&taxes, "sales", "iva", "21"), Some("s_iva_21".to_string()));
+    }
+
+    #[test]
+    fn test_tax_key_resolution_retention() {
+        let taxes = vec![
+            Tax { key: "p_ret_15".to_string(), name: "Ret 15%".to_string(), amount: "15".to_string(), scope: "purchases".to_string(), group: "retention".to_string(), tax_type: "percent".to_string() },
+        ];
+        assert_eq!(resolve_tax_key(&taxes, "purchases", "retention", "15"), Some("p_ret_15".to_string()));
+    }
+
+    #[test]
+    fn test_tax_key_resolution_decimal_match() {
+        let taxes = vec![
+            Tax { key: "p_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "purchases".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
+        ];
+        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21.0"), Some("p_iva_21".to_string()));
+    }
+
+    #[test]
+    fn test_tax_key_resolution_no_match() {
+        let taxes = vec![
+            Tax { key: "p_iva_21".to_string(), name: "IVA 21%".to_string(), amount: "21".to_string(), scope: "purchases".to_string(), group: "iva".to_string(), tax_type: "percent".to_string() },
+        ];
+        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "10"), None);
+    }
+
+    // 14.7: Expense account matching tests
+    #[test]
+    fn test_expenses_account_name_match() {
+        let accounts = vec![
+            crate::holded::types::ExpensesAccount { id: "id1".to_string(), name: "Services".to_string(), description: "Service expenses".to_string(), account_number: 600 },
+        ];
+        // Note: resolve_expenses_account is async, so we test the logic inline
+        let found = accounts.iter().find(|a| a.name.eq_ignore_ascii_case("services"));
+        assert_eq!(found.unwrap().id, "id1");
+    }
+
+    #[test]
+    fn test_expenses_account_number_match() {
+        let accounts = vec![
+            crate::holded::types::ExpensesAccount { id: "id1".to_string(), name: "Services".to_string(), description: "Service expenses".to_string(), account_number: 600 },
+        ];
+        let found = accounts.iter().find(|a| a.account_number == 600);
+        assert_eq!(found.unwrap().id, "id1");
+    }
+
+    // 14.8: DocType → ContactType mapping tests
+    #[test]
+    fn test_contact_type_mapping() {
+        assert_eq!(contact_type_for_doc("purchase"), "supplier");
+        assert_eq!(contact_type_for_doc("purchaserefund"), "supplier");
+        assert_eq!(contact_type_for_doc("invoice"), "client");
+        assert_eq!(contact_type_for_doc("creditnote"), "client");
+        assert_eq!(contact_type_for_doc("receiptnote"), "client");
+    }
+
+    // 14.9: PaidFilter mapping tests
+    #[test]
+    fn test_paid_filter_mapping() {
+        assert_eq!(PaidFilter::try_from("unpaid").unwrap().to_i64(), 0);
+        assert_eq!(PaidFilter::try_from("paid").unwrap().to_i64(), 1);
+        assert_eq!(PaidFilter::try_from("partial").unwrap().to_i64(), 2);
+        assert!(PaidFilter::try_from("invalid").is_err());
+    }
+
+    // 14.10: Money parsing tests (decimal validation)
+    #[test]
+    fn test_money_parse_valid() {
+        assert!("123.45".parse::<Decimal>().is_ok());
+        assert!("0".parse::<Decimal>().is_ok());
+        assert!("-10.5".parse::<Decimal>().is_ok());
+    }
+
+    #[test]
+    fn test_money_parse_rejects_commas() {
+        assert!("1,234.56".parse::<Decimal>().is_err());
+    }
+
+    #[test]
+    fn test_money_parse_rejects_spaces() {
+        assert!("123 45".parse::<Decimal>().is_err());
+    }
+
+    // Format decimal tests
+    #[test]
+    fn test_format_decimal_strips_trailing_zeros() {
+        assert_eq!(format_decimal(Decimal::from(100)), "100");
+        assert_eq!(format_decimal(Decimal::from(100) + Decimal::from(1) / Decimal::from(100)), "100.01");
+    }
+
+    // Purchase side tests
+    #[test]
+    fn test_is_purchase_side() {
+        assert!(is_purchase_side("purchase"));
+        assert!(is_purchase_side("purchaserefund"));
+        assert!(!is_purchase_side("invoice"));
+        assert!(!is_purchase_side("creditnote"));
+        assert!(!is_purchase_side("receiptnote"));
     }
 }

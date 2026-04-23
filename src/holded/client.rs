@@ -13,6 +13,7 @@ pub struct HoldedClient {
     inner: Arc<reqwest::Client>,
     api_key: String,
     invoicing_base: String,
+    #[allow(dead_code)]
     accounting_base: String,
     rate_limiter: Arc<Mutex<RateLimiter>>,
     cache: Arc<Mutex<RefDataCache>>,

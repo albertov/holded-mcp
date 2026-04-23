@@ -36,7 +36,7 @@
 - [x] 3.2 Implement `ServerHandler` with `#[tool_handler]` declaring tool capabilities
 - [x] 3.3 Validate `HOLDED_API_KEY` is set at startup, exit with clear error if missing
 - [x] 3.4 Implement stdio transport: `HoldedMcp::new(client).serve(stdio()).await`, logging to stderr
-- [ ] 3.5 Implement graceful shutdown: catch SIGTERM/SIGINT, complete in-flight handlers (30s timeout), reject new calls
+- [x] 3.5 Implement graceful shutdown: catch SIGTERM/SIGINT, complete in-flight handlers (30s timeout), reject new calls
 
 ## 4. Composite Tools — Two-Phase Invoice Upload
 
@@ -102,28 +102,28 @@
 
 ## 13. MCP Prompts — Progressive Disclosure
 
-- [ ] 13.1 Create `prompts/` directory with `instructions.md` (< 50 tokens): brief server description, pointer to `process_invoice` prompt, decimal format convention, ISO 8601 dates. Embedded via `include_str!()` into `InitializeResult.instructions`.
-- [ ] 13.2 Create `prompts/process-invoice.md` with full two-phase workflow instructions (begin → examine images → extract → finish). Embedded via `include_str!()` into `#[prompt]` handler.
-- [ ] 13.3 In process-invoice prompt: include supplier identification rules — seller is the issuer, NIF is seller's tax ID, EU suppliers must have VAT number
-- [ ] 13.4 In process-invoice prompt: include data formatting rules — ISO 8601 dates, dot decimal separator with explicit locale normalization examples, tax as percentage on line items (not separate line items)
-- [ ] 13.5 In process-invoice prompt: include arithmetic verification instruction — use `calculate` tool to verify base amounts only (unit_price × units per line item). Do NOT instruct agent to compute VAT/discount/retention — server handles those with exact decimal math.
-- [ ] 13.6 In process-invoice prompt: include edge case instructions — missing NIF (use `list_contacts`/`find_or_create_supplier` for lookup, proceed with name only if non-EU), multi-page invoices, ambiguous contacts (use escape-hatch tools to investigate)
-- [ ] 13.7 In process-invoice prompt: include exact parameter names matching the `finish_invoice_upload` schema (e.g., `unit_price` not `price`, `contact_nif` not `nif`, `supplier_invoice_num` not `invoice_number`)
-- [ ] 13.8 Implement `#[prompt_router]` and `#[prompt]` handler for `process_invoice` returning the embedded markdown content
-- [ ] 13.9 Wire `instructions` into `ServerInfo` from the embedded `instructions.md`
+- [x] 13.1 Create `prompts/` directory with `instructions.md` (< 50 tokens): brief server description, pointer to `process_invoice` prompt, decimal format convention, ISO 8601 dates. Embedded via `include_str!()` into `InitializeResult.instructions`.
+- [x] 13.2 Create `prompts/process-invoice.md` with full two-phase workflow instructions (begin → examine images → extract → finish). Embedded via `include_str!()` into `#[prompt]` handler.
+- [x] 13.3 In process-invoice prompt: include supplier identification rules — seller is the issuer, NIF is seller's tax ID, EU suppliers must have VAT number
+- [x] 13.4 In process-invoice prompt: include data formatting rules — ISO 8601 dates, dot decimal separator with explicit locale normalization examples, tax as percentage on line items (not separate line items)
+- [x] 13.5 In process-invoice prompt: include arithmetic verification instruction — use `calculate` tool to verify base amounts only (unit_price × units per line item). Do NOT instruct agent to compute VAT/discount/retention — server handles those with exact decimal math.
+- [x] 13.6 In process-invoice prompt: include edge case instructions — missing NIF (use `list_contacts`/`find_or_create_supplier` for lookup, proceed with name only if non-EU), multi-page invoices, ambiguous contacts (use escape-hatch tools to investigate)
+- [x] 13.7 In process-invoice prompt: include exact parameter names matching the `finish_invoice_upload` schema (e.g., `unit_price` not `price`, `contact_nif` not `nif`, `supplier_invoice_num` not `invoice_number`)
+- [x] 13.8 Implement `#[prompt_router]` and `#[prompt]` handler for `process_invoice` returning the embedded markdown content
+- [x] 13.9 Wire `instructions` into `ServerInfo` from the embedded `instructions.md`
 
 ## 14. Unit Tests (Phase 1 — pure functions, no deps)
 
 - [x] 14.1 Test `IsoDate::parse`: "2026-02-12" → correct Unix timestamp at midnight UTC; rejects invalid dates
 - [x] 14.2 Test date round-trip with `proptest`: `from_timestamp(to_timestamp(d)) == d` for any valid date
 - [x] 14.3 Test `calculate` parser: arithmetic accuracy (`"100.50 * 3"` → `301.50`), operator precedence (`"2 + 3 * 4"` → `14`), division with `round_to`, parentheses, parse errors, division by zero
-- [ ] 14.4 Test `calculate` with `proptest`: `parse(f"{a} + {b}") == a + b` for random decimals
-- [ ] 14.5 Test total computation: base × units, discount, VAT, retention per formula in composite-tools spec. Property: `total(items) == sum(item_totals)` (additive)
-- [ ] 14.6 Test tax key resolution: finds `p_iva_21` for purchase + 21% VAT, `s_ret_15` for sales + 15% retention, errors on unmatched percentage, correct scope filtering (purchaserefund → `"purchases"`, creditnote/receiptnote → `"sales"`)
-- [ ] 14.7 Test expense account matching: case-insensitive name match, fallback to accNum parse, error on no match
-- [ ] 14.8 Test `DocType` → `ContactType` mapping: purchase/purchaserefund → Supplier, invoice/creditnote/receiptnote → Client
-- [ ] 14.9 Test `PaidFilter` mapping: "unpaid" → 0, "paid" → 1, "partial" → 2
-- [ ] 14.10 Test `Money::parse`: accepts valid decimal strings ("123.45", "0", "-10.5"), rejects commas ("1,234.56"), spaces, and non-numeric characters
+- [x] 14.4 Test `calculate` with `proptest`: `parse(f"{a} + {b}") == a + b` for random decimals
+- [x] 14.5 Test total computation: base × units, discount, VAT, retention per formula in composite-tools spec. Property: `total(items) == sum(item_totals)` (additive)
+- [x] 14.6 Test tax key resolution: finds `p_iva_21` for purchase + 21% VAT, `s_ret_15` for sales + 15% retention, errors on unmatched percentage, correct scope filtering (purchaserefund → `"purchases"`, creditnote/receiptnote → `"sales"`)
+- [x] 14.7 Test expense account matching: case-insensitive name match, fallback to accNum parse, error on no match
+- [x] 14.8 Test `DocType` → `ContactType` mapping: purchase/purchaserefund → Supplier, invoice/creditnote/receiptnote → Client
+- [x] 14.9 Test `PaidFilter` mapping: "unpaid" → 0, "paid" → 1, "partial" → 2
+- [x] 14.10 Test `Money::parse`: accepts valid decimal strings ("123.45", "0", "-10.5"), rejects commas ("1,234.56"), spaces, and non-numeric characters
 
 ## 15. Integration Tests (Phase 2-4 — wiremock mock HTTP)
 

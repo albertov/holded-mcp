@@ -1,0 +1,1 @@
+Holded MCP server for invoice processing. Use the `process_invoice` prompt for the full workflow. All decimals use dot separator (e.g., 1234.56). Dates are ISO 8601 (YYYY-MM-DD).

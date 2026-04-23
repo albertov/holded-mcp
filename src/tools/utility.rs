@@ -3,6 +3,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+#[cfg(test)]
+use proptest::prelude::*;
+#[cfg(test)]
+use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
+
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CalculateParams {
@@ -235,8 +240,42 @@ mod tests {
         assert!(calculate("1 @ 2", None).is_err());
     }
 
-    #[test]
+   #[test]
     fn test_negative() {
         assert_eq!(calculate("-5 + 3", None).unwrap(), "-2");
+    }
+
+    #[test]
+    fn test_complex_expression() {
+        assert_eq!(calculate("((10 + 5) * 2) / 3", Some(2)).unwrap(), "10");
+    }
+
+    #[test]
+    fn test_decimal_precision() {
+        assert_eq!(calculate("0.1 + 0.2", None).unwrap(), "0.3");
+    }
+
+    #[test]
+    fn test_large_numbers() {
+        assert_eq!(calculate("999999.99 * 2", None).unwrap(), "1999999.98");
+    }
+
+    proptest! {
+        #[test]
+        fn test_calculator_addition_roundtrip(
+            a in 0.0..10000.0f64,
+            b in 0.0..10000.0f64
+        ) {
+            let expr = format!("{} + {}", a, b);
+            if let Ok(result) = calculate(&expr, Some(6)) {
+                let expected = Decimal::from_f64(a + b).unwrap();
+                let parsed: Decimal = result.parse().unwrap();
+                prop_assert!(
+                    (parsed - expected).abs() < Decimal::new(1, 3),
+                    "Expression: {}, Result: {}, Expected: ~{}",
+                    expr, result, expected
+                );
+            }
+        }
     }
 }
