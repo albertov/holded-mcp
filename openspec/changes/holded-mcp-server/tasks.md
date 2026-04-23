@@ -1,16 +1,16 @@
 ## 0. Nix Build Environment
 
-- [ ] 0.1 Create `flake.nix` with nixpkgs-unstable input + treefmt-nix input. Use `forEachSystem` with `genAttrs` + overlay pattern (no flake-utils). Pin treefmt-nix nixpkgs follows.
-- [ ] 0.2 Create devShell with: `rustc`, `cargo`, `rust-analyzer`, `clippy`, `pkg-config`, `cmake`, `perl` (for aws-lc-rs), `pdfium-binaries`, treefmt wrapper. Set `LD_LIBRARY_PATH` and `PDFIUM_LIB_PATH` to `${pdfium-binaries}/lib`.
-- [ ] 0.3 Create package derivation: `rustPlatform.buildRustPackage` with `nativeBuildInputs = [ pkg-config cmake perl ]`, `buildInputs = [ pdfium-binaries ]`, `postFixup` running `patchelf --add-rpath ${pdfium}/lib $out/bin/holded-mcp`. Use `cargoLock.lockFile` for vendoring.
-- [ ] 0.4 Configure treefmt-nix with `rustfmt` + `nixfmt`. Wire into `checks.formatting`, `devShells` packages, and `formatter` output.
-- [ ] 0.5 Add `.envrc` with `use flake` for nix-direnv integration
+- [x] 0.1 Create `flake.nix` with nixpkgs-unstable input + treefmt-nix input. Use `forEachSystem` with `genAttrs` + overlay pattern (no flake-utils). Pin treefmt-nix nixpkgs follows.
+- [x] 0.2 Create devShell with: `rustc`, `cargo`, `rust-analyzer`, `clippy`, `pkg-config`, `cmake`, `perl` (for aws-lc-rs), `pdfium-binaries`, treefmt wrapper. Set `LD_LIBRARY_PATH` and `PDFIUM_LIB_PATH` to `${pdfium-binaries}/lib`.
+- [x] 0.3 Create package derivation: `rustPlatform.buildRustPackage` with `nativeBuildInputs = [ pkg-config cmake perl ]`, `buildInputs = [ pdfium-binaries ]`, `postFixup` running `patchelf --add-rpath ${pdfium}/lib $out/bin/holded-mcp`. Use `cargoLock.lockFile` for vendoring.
+- [x] 0.4 Configure treefmt-nix with `rustfmt` + `nixfmt`. Wire into `checks.formatting`, `devShells` packages, and `formatter` output.
+- [x] 0.5 Add `.envrc` with `use flake` for nix-direnv integration
 - [ ] 0.6 Verify pdfium loads at startup: call `Pdfium::bind_to_library()` during server init and fail fast with clear error if dlopen fails
-- [ ] 0.7 Verify: `nix develop` enters shell with all tools, `nix build` produces working binary, `nix flake check` passes
+- [x] 0.7 Verify: `nix develop` enters shell with all tools, `nix build` produces working binary, `nix flake check` passes
 
 ## 1. Project Scaffolding
 
-- [ ] 1.1 Initialize Cargo workspace with `holded-mcp` binary crate, set Rust edition 2024
+- [x] 1.1 Initialize Cargo workspace with `holded-mcp` binary crate, set Rust edition 2024
 - [ ] 1.2 Add dependencies: `rmcp` (server, transport-io, macros, base64), `reqwest` (default TLS = rustls + aws-lc-rs), `pdfium-render` (features: image_latest, thread_safe, pdfium_7350), `image`, `tokio`, `serde`, `serde_json`, `schemars`, `rust_decimal`, `uuid`, `clap`, `tracing`, `tracing-subscriber`, `chrono`, `thiserror`. Dev dependencies: `proptest`, `wiremock`, `tokio-test`
 - [ ] 1.3 Set up module structure: `main.rs`, `server.rs`, `holded/` (client, types, error), `tools/` (composite, escape_hatch, utility), `pdf.rs`, `date.rs`
 - [ ] 1.4 Set up `tracing-subscriber` logging to stderr with configurable log level via `RUST_LOG`
@@ -27,7 +27,7 @@
 - [ ] 2.8 Implement multipart/form-data file upload for document attachment endpoint
 - [ ] 2.9 Implement send-document API wrapper: `POST /documents/{docType}/{documentId}/send` with emails, subject (min 10 chars), message (min 20 chars)
 - [ ] 2.10 Define serde types for all Holded API request/response bodies with `#[serde(default)]` and deny_unknown_fields disabled. Key field mappings: line item `name` = agent's description (NOT `desc`), line item `subtotal` = agent's unit_price, `accNum`/`accountNum` = account number, `treasury` = treasury ID, `invoiceNum` = supplier's original invoice number (for purchases). For expenses accounts and payments: `desc` = description.
-- [ ] 2.11 Implement date conversion utilities: ISO 8601 string → Unix timestamp at midnight UTC (00:00:00Z). NOTE: verify timezone expectation against live API — Holded may expect CET
+- [x] 2.11 Implement date conversion utilities: ISO 8601 string → Unix timestamp at midnight UTC (00:00:00Z). NOTE: verify timezone expectation against live API — Holded may expect CET
 - [ ] 2.12 Implement `HoldedError` type with structured error information (HTTP status, Holded error body, context)
 
 ## 3. MCP Server Core
@@ -114,8 +114,8 @@
 
 ## 14. Unit Tests (Phase 1 — pure functions, no deps)
 
-- [ ] 14.1 Test `IsoDate::parse`: "2026-02-12" → correct Unix timestamp at midnight UTC; rejects invalid dates
-- [ ] 14.2 Test date round-trip with `proptest`: `from_timestamp(to_timestamp(d)) == d` for any valid date
+- [x] 14.1 Test `IsoDate::parse`: "2026-02-12" → correct Unix timestamp at midnight UTC; rejects invalid dates
+- [x] 14.2 Test date round-trip with `proptest`: `from_timestamp(to_timestamp(d)) == d` for any valid date
 - [ ] 14.3 Test `calculate` parser: arithmetic accuracy (`"100.50 * 3"` → `301.50`), operator precedence (`"2 + 3 * 4"` → `14`), division with `round_to`, parentheses, parse errors, division by zero
 - [ ] 14.4 Test `calculate` with `proptest`: `parse(f"{a} + {b}") == a + b` for random decimals
 - [ ] 14.5 Test total computation: base × units, discount, VAT, retention per formula in composite-tools spec. Property: `total(items) == sum(item_totals)` (additive)
