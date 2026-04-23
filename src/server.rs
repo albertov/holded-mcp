@@ -94,6 +94,37 @@ impl ServerHandler for HoldedMcp {
         }
     }
 
+    
+
+    async fn list_tools(
+        &self,
+        _request: rmcp::model::PaginatedRequestParam,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::ListToolsResult, rmcp::Error> {
+        let tools = vec![
+            Self::begin_invoice_upload_tool_attr(),
+            Self::finish_invoice_upload_tool_attr(),
+            Self::find_or_create_supplier_tool_attr(),
+            Self::calculate_tool_attr(),
+            Self::list_contacts_tool_attr(),
+            Self::get_contact_tool_attr(),
+            Self::create_contact_tool_attr(),
+            Self::list_taxes_tool_attr(),
+            Self::list_expenses_accounts_tool_attr(),
+            Self::create_expenses_account_tool_attr(),
+            Self::list_documents_tool_attr(),
+            Self::get_document_tool_attr(),
+            Self::send_document_tool_attr(),
+            Self::list_numbering_series_tool_attr(),
+            Self::list_treasuries_tool_attr(),
+            Self::pay_document_tool_attr(),
+        ];
+        Ok(rmcp::model::ListToolsResult {
+            tools,
+            next_cursor: None,
+        })
+    }
+
     async fn call_tool(
         &self,
         request: CallToolRequestParam,
@@ -1155,5 +1186,25 @@ mod tests {
         assert!(!is_purchase_side("invoice"));
         assert!(!is_purchase_side("creditnote"));
         assert!(!is_purchase_side("receiptnote"));
+    }
+
+    #[test]
+    fn test_tool_attr_methods_do_not_panic() {
+        let _ = HoldedMcp::begin_invoice_upload_tool_attr();
+        let _ = HoldedMcp::finish_invoice_upload_tool_attr();
+        let _ = HoldedMcp::find_or_create_supplier_tool_attr();
+        let _ = HoldedMcp::calculate_tool_attr();
+        let _ = HoldedMcp::list_contacts_tool_attr();
+        let _ = HoldedMcp::get_contact_tool_attr();
+        let _ = HoldedMcp::create_contact_tool_attr();
+        let _ = HoldedMcp::list_taxes_tool_attr();
+        let _ = HoldedMcp::list_expenses_accounts_tool_attr();
+        let _ = HoldedMcp::create_expenses_account_tool_attr();
+        let _ = HoldedMcp::list_documents_tool_attr();
+        let _ = HoldedMcp::get_document_tool_attr();
+        let _ = HoldedMcp::send_document_tool_attr();
+        let _ = HoldedMcp::list_numbering_series_tool_attr();
+        let _ = HoldedMcp::list_treasuries_tool_attr();
+        let _ = HoldedMcp::pay_document_tool_attr();
     }
 }

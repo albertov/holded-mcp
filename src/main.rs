@@ -2,7 +2,6 @@ use std::process;
 
 use clap::Parser;
 use rmcp::service::ServiceExt;
-use tokio::signal;
 
 use holded_mcp::holded::client::HoldedClient;
 use holded_mcp::server::HoldedMcp;
@@ -43,26 +42,17 @@ async fn main() {
 
     tracing::info!("Starting holded-mcp server on stdio");
 
-    // Graceful shutdown on SIGTERM/SIGINT
-    let serve_future = async {
-        let (stdin, stdout) = (tokio::io::stdin(), tokio::io::stdout());
-        server.serve((stdin, stdout)).await
+    let (stdin, stdout) = (tokio::io::stdin(), tokio::io::stdout());
+    let running = match server.serve((stdin, stdout)).await {
+        Ok(running) => running,
+        Err(e) => {
+            tracing::error!(error = %e, "Server initialization failed");
+            process::exit(1);
+        }
     };
 
-    let shutdown = async {
-        let _ = signal::ctrl_c().await;
-        tracing::info!("Shutdown signal received");
-    };
-
-    tokio::select! {
-        result = serve_future => {
-            if let Err(e) = result {
-                tracing::error!(error = %e, "Server error");
-                process::exit(1);
-            }
-        }
-        _ = shutdown => {
-            tracing::info!("Server shutting down gracefully");
-        }
+    if let Err(e) = running.waiting().await {
+        tracing::error!(error = %e, "Server task join error");
+        process::exit(1);
     }
 }

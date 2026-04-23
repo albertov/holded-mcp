@@ -1,0 +1,166 @@
+use rmcp::model::{CallToolRequestParam, GetPromptRequestParam, PromptMessageRole};
+use rmcp::service::ServiceExt;
+
+#[tokio::test]
+async fn test_server_reports_tools() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    let params = rmcp::model::PaginatedRequestParam::default();
+    let result = running.list_tools(params).await.expect("list_tools should succeed");
+    let tools = result.tools;
+
+    let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+
+    assert!(names.contains(&"begin_invoice_upload"));
+    assert!(names.contains(&"finish_invoice_upload"));
+    assert!(names.contains(&"find_or_create_supplier"));
+    assert!(names.contains(&"calculate"));
+    assert!(names.contains(&"list_contacts"));
+    assert!(names.contains(&"list_documents"));
+    assert!(names.contains(&"send_document"));
+    assert!(names.contains(&"pay_document"));
+
+    assert_eq!(tools.len(), 16, "Expected 16 tools, got: {:?}", names);
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_calculate_tool_call() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    let params = CallToolRequestParam {
+        name: "calculate".into(),
+        arguments: Some(serde_json::json!({
+            "params": {
+                "expression": "100.50 * 3 + 21"
+            }
+        })
+        .as_object()
+        .unwrap()
+        .clone()),
+    };
+
+    let result = running.call_tool(params).await.expect("call_tool should succeed");
+
+    assert!(
+        result.is_error.is_none() || !result.is_error.unwrap(),
+        "Tool should not error"
+    );
+
+    let text = &result
+        .content
+        .first()
+        .expect("Expected at least one content item")
+        .as_text()
+        .expect("Expected text content")
+        .text;
+
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("Result should be JSON");
+    let result_str = parsed["result"].as_str().expect("Result should have 'result' field");
+    assert_eq!(result_str, "322.5", "Expected 322.5, got: {}", result_str);
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_unknown_tool_returns_error() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    let params = CallToolRequestParam {
+        name: "nonexistent_tool".into(),
+        arguments: None,
+    };
+
+    let result = running.call_tool(params).await;
+
+    assert!(
+        result.is_err(),
+        "Unknown tool should return an error, got: {:?}",
+        result
+    );
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_server_reports_prompts() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    let prompts = running
+        .list_all_prompts()
+        .await
+        .expect("list_prompts should succeed");
+
+    let names: Vec<&str> = prompts.iter().map(|p| p.name.as_ref()).collect();
+    assert!(
+        names.contains(&"process_invoice"),
+        "Expected process_invoice prompt, got: {:?}",
+        names
+    );
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_process_invoice_prompt_content() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    let params = GetPromptRequestParam {
+        name: "process_invoice".to_string(),
+        arguments: None,
+    };
+
+    let prompt_result = running
+        .get_prompt(params)
+        .await
+        .expect("get_prompt should succeed");
+
+    assert!(
+        prompt_result.messages.len() >= 1,
+        "Expected at least one message"
+    );
+
+    // Verify the prompt contains workflow instructions
+    let has_user_message = prompt_result.messages.iter().any(|msg| {
+        matches!(msg.role, PromptMessageRole::User)
+    });
+    assert!(has_user_message, "Expected at least one user message");
+
+    running.cancel().await.ok();
+}
