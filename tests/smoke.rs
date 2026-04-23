@@ -93,7 +93,7 @@ async fn test_calculate_tool_call() {
         .expect("Expected text content")
         .text;
 
-    let parsed: serde_json::Value = serde_json::from_str(&text).expect("Result should be JSON");
+    let parsed: serde_json::Value = serde_json::from_str(text).expect("Result should be JSON");
     let result_str = parsed["result"]
         .as_str()
         .expect("Result should have 'result' field");
@@ -221,7 +221,7 @@ async fn test_process_invoice_prompt_content() {
         .expect("get_prompt should succeed");
 
     assert!(
-        prompt_result.messages.len() >= 1,
+        !prompt_result.messages.is_empty(),
         "Expected at least one message"
     );
 

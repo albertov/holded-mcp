@@ -28,9 +28,9 @@ impl IsoDate {
     }
 
     pub fn from_timestamp(ts: i64) -> Option<Self> {
-        DateTime::<Utc>::from_timestamp(ts, 0).and_then(|dt| {
+        DateTime::<Utc>::from_timestamp(ts, 0).map(|dt| {
             let naive = dt.naive_utc();
-            Some(IsoDate(naive.date()))
+            IsoDate(naive.date())
         })
     }
 }

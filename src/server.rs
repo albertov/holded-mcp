@@ -80,8 +80,10 @@ impl HoldedMcp {
 
 impl ServerHandler for HoldedMcp {
     fn get_info(&self) -> InitializeResult {
-        let mut caps = ServerCapabilities::default();
-        caps.tools = Some(ToolsCapability { list_changed: None });
+        let caps = ServerCapabilities {
+            tools: Some(ToolsCapability { list_changed: None }),
+            ..Default::default()
+        };
 
         InitializeResult {
             protocol_version: Default::default(),
@@ -583,17 +585,17 @@ impl HoldedMcp {
 
     #[tool(name = "send_document", description = "Send a document via email", vis = pub)]
     pub async fn send_document(&self, #[tool(param)] params: SendDocumentParams) -> String {
-        if let Some(ref subject) = params.subject {
-            if subject.len() < 10 {
-                return serde_json::json!({ "error": "Subject must be at least 10 characters" })
-                    .to_string();
-            }
+        if let Some(ref subject) = params.subject
+            && subject.len() < 10
+        {
+            return serde_json::json!({ "error": "Subject must be at least 10 characters" })
+                .to_string();
         }
-        if let Some(ref message) = params.message {
-            if message.len() < 20 {
-                return serde_json::json!({ "error": "Message must be at least 20 characters" })
-                    .to_string();
-            }
+        if let Some(ref message) = params.message
+            && message.len() < 20
+        {
+            return serde_json::json!({ "error": "Message must be at least 20 characters" })
+                .to_string();
         }
 
         let send = SendDocument {
@@ -830,10 +832,10 @@ async fn resolve_expenses_account(
     }
 
     // Try parse as integer and match accNum
-    if let Ok(num) = account.parse::<i64>() {
-        if let Some(acc) = accounts.iter().find(|a| a.account_number == num) {
-            return Ok(Some(acc.id.clone()));
-        }
+    if let Ok(num) = account.parse::<i64>()
+        && let Some(acc) = accounts.iter().find(|a| a.account_number == num)
+    {
+        return Ok(Some(acc.id.clone()));
     }
 
     Err(format!(
@@ -933,7 +935,7 @@ fn compute_total(items: &[crate::tools::composite::LineItem]) -> String {
 
 fn format_decimal(val: rust_decimal::Decimal) -> String {
     let s = val.to_string();
-    if let Some(_) = s.find('.') {
+    if s.find('.').is_some() {
         let trimmed = s.trim_end_matches('0');
         trimmed.trim_end_matches('.').to_string()
     } else {
@@ -1104,7 +1106,7 @@ mod tests {
     // 14.7: Expense account matching tests
     #[test]
     fn test_expenses_account_name_match() {
-        let accounts = vec![crate::holded::types::ExpensesAccount {
+        let accounts = [crate::holded::types::ExpensesAccount {
             id: "id1".to_string(),
             name: "Services".to_string(),
             description: "Service expenses".to_string(),
@@ -1119,7 +1121,7 @@ mod tests {
 
     #[test]
     fn test_expenses_account_number_match() {
-        let accounts = vec![crate::holded::types::ExpensesAccount {
+        let accounts = [crate::holded::types::ExpensesAccount {
             id: "id1".to_string(),
             name: "Services".to_string(),
             description: "Service expenses".to_string(),
