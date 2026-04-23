@@ -55,13 +55,13 @@ pub struct NewContact {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Tax {
-    pub key: String,
-    pub name: String,
-    pub amount: String,
-    pub scope: String,
-    pub group: String,
+    pub key: Option<String>,
+    pub name: Option<String>,
+    pub amount: Option<String>,
+    pub scope: Option<String>,
+    pub group: Option<String>,
     #[serde(rename = "type")]
-    pub tax_type: String,
+    pub tax_type: Option<String>,
 }
 
 // -- Expenses Account --
@@ -241,4 +241,55 @@ pub struct NewPayment {
     pub treasury: String,
     #[serde(rename = "desc", skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Upstream API returns null for some Tax fields.
+    /// Deserialization must not fail on nulls.
+    #[test]
+    fn tax_deserializes_with_null_fields() {
+        let json = r#"[
+            {
+                "key": "p_iva_21",
+                "name": "IVA 21%",
+                "amount": "21",
+                "scope": "purchases",
+                "group": "iva",
+                "type": "percent"
+            },
+            {
+                "key": "p_iva_0",
+                "name": null,
+                "amount": "0",
+                "scope": "purchases",
+                "group": "iva",
+                "type": null
+            }
+        ]"#;
+        let taxes: Vec<Tax> = serde_json::from_str(json).expect("should deserialize nulls");
+        assert_eq!(taxes.len(), 2);
+        // First tax: all fields present
+        assert_eq!(taxes[0].key.as_deref(), Some("p_iva_21"));
+        assert_eq!(taxes[0].name.as_deref(), Some("IVA 21%"));
+        // Second tax: null fields become None
+        assert_eq!(taxes[1].key.as_deref(), Some("p_iva_0"));
+        assert_eq!(taxes[1].name, None);
+        assert_eq!(taxes[1].tax_type, None);
+    }
+
+    /// Missing fields also deserialize to None (not just null).
+    #[test]
+    fn tax_deserializes_with_missing_fields() {
+        let json = r#"{"key": "p_iva_21"}"#;
+        let tax: Tax = serde_json::from_str(json).expect("should deserialize missing fields");
+        assert_eq!(tax.key.as_deref(), Some("p_iva_21"));
+        assert_eq!(tax.name, None);
+        assert_eq!(tax.amount, None);
+        assert_eq!(tax.scope, None);
+        assert_eq!(tax.group, None);
+        assert_eq!(tax.tax_type, None);
+    }
 }

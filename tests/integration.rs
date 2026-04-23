@@ -822,6 +822,56 @@ async fn test_find_or_create_supplier_new() {
     assert!(result.contains("is_new") && result.contains("true"));
 }
 
+// 15.13b: find_or_create_supplier uses input params when API returns minimal response
+#[tokio::test]
+async fn test_find_or_create_supplier_returns_input_params_for_new() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    mount_search_contact_new(&server, 1).await;
+
+    // API returns only _id — no name, no code (simulates real Holded behavior)
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/contacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "new-id-789"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .find_or_create_supplier(holded_mcp::tools::composite::FindOrCreateSupplierParams {
+            nif: "ES33333333".to_string(),
+            name: "Acme Corp".to_string(),
+            address: None,
+            city: None,
+            postal_code: None,
+            province: None,
+            country: None,
+            tax_operation: None,
+            default_expenses_account: None,
+        })
+        .await;
+
+    let parsed: serde_json::Value =
+        serde_json::from_str(&result).expect("result should be valid JSON");
+    assert_eq!(parsed["is_new"], true);
+    assert_eq!(
+        parsed["name"], "Acme Corp",
+        "should return input name, not API null"
+    );
+    assert_eq!(
+        parsed["code"], "ES33333333",
+        "should return input NIF, not API null"
+    );
+    assert!(
+        parsed["id"].is_string(),
+        "should return API-assigned id"
+    );
+}
+
 // 15.14: Test send_document
 #[tokio::test]
 async fn test_send_document() {
@@ -1451,4 +1501,73 @@ async fn test_finish_invoice_receiptnote() {
             send_email: None,
         })
         .await;
+}
+
+// 15.24: Session survives failed finish_invoice_upload (can retry)
+#[tokio::test]
+async fn test_session_survives_failed_finish() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
+
+    // Mount contacts returning empty (no match), then creation fails with 500
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/contacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/contacts"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"error": "internal"})))
+        .mount(&server)
+        .await;
+
+    // Attempt finish — should fail on contact creation
+    let result = mcp
+        .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
+            uuid: uuid.to_string(),
+            doc_type: "purchase".to_string(),
+            contact_name: "Test Supplier".to_string(),
+            contact_nif: Some("ES99999999".to_string()),
+            contact_address: None,
+            contact_city: None,
+            contact_postal_code: None,
+            contact_province: None,
+            contact_country: None,
+            supplier_invoice_num: None,
+            date: "2026-01-15".to_string(),
+            due_date: None,
+            notes: None,
+            items: vec![holded_mcp::tools::composite::LineItem {
+                description: "Item".to_string(),
+                units: "1".to_string(),
+                unit_price: "100".to_string(),
+                vat_percent: None,
+                retention_percent: None,
+                discount: None,
+            }],
+            expenses_account: None,
+            numbering_series: None,
+            currency: None,
+            send_email: None,
+        })
+        .await;
+
+    // Should have failed
+    let result_json: serde_json::Value =
+        serde_json::from_str(&result).expect("result should be valid JSON");
+    assert!(
+        result_json.get("error").is_some(),
+        "finish should have failed: {result}"
+    );
+
+    // Session should still exist for retry
+    assert!(
+        mcp.has_pending_upload(&uuid),
+        "session should survive a failed finish_invoice_upload"
+    );
 }

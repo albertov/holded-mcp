@@ -77,6 +77,10 @@ impl HoldedMcp {
             },
         );
     }
+
+    pub fn has_pending_upload(&self, uuid: &uuid::Uuid) -> bool {
+        self.pending_uploads.lock().unwrap().contains_key(uuid)
+    }
 }
 
 impl ServerHandler for HoldedMcp {
@@ -270,8 +274,8 @@ impl HoldedMcp {
             uuid::Uuid::parse_str(&params.uuid).map_err(|e| format!("Invalid UUID: {}", e))?;
 
         let upload = {
-            let mut uploads = self.pending_uploads.lock().unwrap();
-            uploads.remove(&uuid).ok_or_else(|| {
+            let uploads = self.pending_uploads.lock().unwrap();
+            uploads.get(&uuid).cloned().ok_or_else(|| {
                 "Upload session not found or expired. Call begin_invoice_upload again.".to_string()
             })?
         };
@@ -334,6 +338,11 @@ impl HoldedMcp {
             .await
             .map_err(|e| format!("Failed to create document: {}", e))?;
 
+        // Document created — consume the session so retries don't create duplicates
+        {
+            self.pending_uploads.lock().unwrap().remove(&uuid);
+        }
+
         // Attach PDF
         let attach_result = self
             .client
@@ -394,7 +403,7 @@ impl HoldedMcp {
         }).to_string())
     }
 
-    #[tool(name = "find_or_create_supplier", description = "Search for supplier by NIF or create new one", vis = pub)]
+    #[tool(name = "find_or_create_supplier", description = "Search for supplier by NIF or create new one. Note: text fields (especially country) are accent-sensitive upstream — use exact accented forms (e.g. 'España' not 'Espana').", vis = pub)]
     pub async fn find_or_create_supplier(
         &self,
         #[tool(param)] params: crate::tools::composite::FindOrCreateSupplierParams,
@@ -444,10 +453,18 @@ impl HoldedMcp {
             }
         };
 
+        // When creating a new contact, the API may return minimal data (just _id).
+        // Use the input params we already have for name/code.
+        let (name, code) = if is_new {
+            (Some(params.name.clone()), Some(params.nif.clone()))
+        } else {
+            (contact.name, contact.nif)
+        };
+
         Ok(serde_json::json!({
             "id": contact.id,
-            "name": contact.name,
-            "code": contact.nif,
+            "name": name,
+            "code": code,
             "is_new": is_new,
         })
         .to_string())
@@ -818,16 +835,15 @@ fn resolve_tax_key(taxes: &[Tax], scope: &str, group: &str, percent: &str) -> Op
     taxes
         .iter()
         .find(|t| {
-            if t.scope != scope || t.group != group {
+            if t.scope.as_deref() != Some(scope) || t.group.as_deref() != Some(group) {
                 return false;
             }
-            if let Ok(amount) = t.amount.parse::<rust_decimal::Decimal>() {
-                amount == target
-            } else {
-                false
-            }
+            t.amount
+                .as_deref()
+                .and_then(|a| a.parse::<rust_decimal::Decimal>().ok())
+                .is_some_and(|amount| amount == target)
         })
-        .map(|t| t.key.clone())
+        .and_then(|t| t.key.clone())
 }
 
 async fn resolve_expenses_account(
@@ -1048,20 +1064,20 @@ mod tests {
     fn test_tax_key_resolution_iva() {
         let taxes = vec![
             Tax {
-                key: "p_iva_21".to_string(),
-                name: "IVA 21%".to_string(),
-                amount: "21".to_string(),
-                scope: "purchases".to_string(),
-                group: "iva".to_string(),
-                tax_type: "percent".to_string(),
+                key: Some("p_iva_21".to_string()),
+                name: Some("IVA 21%".to_string()),
+                amount: Some("21".to_string()),
+                scope: Some("purchases".to_string()),
+                group: Some("iva".to_string()),
+                tax_type: Some("percent".to_string()),
             },
             Tax {
-                key: "s_iva_21".to_string(),
-                name: "IVA 21%".to_string(),
-                amount: "21".to_string(),
-                scope: "sales".to_string(),
-                group: "iva".to_string(),
-                tax_type: "percent".to_string(),
+                key: Some("s_iva_21".to_string()),
+                name: Some("IVA 21%".to_string()),
+                amount: Some("21".to_string()),
+                scope: Some("sales".to_string()),
+                group: Some("iva".to_string()),
+                tax_type: Some("percent".to_string()),
             },
         ];
         assert_eq!(
@@ -1077,12 +1093,12 @@ mod tests {
     #[test]
     fn test_tax_key_resolution_retention() {
         let taxes = vec![Tax {
-            key: "p_ret_15".to_string(),
-            name: "Ret 15%".to_string(),
-            amount: "15".to_string(),
-            scope: "purchases".to_string(),
-            group: "retention".to_string(),
-            tax_type: "percent".to_string(),
+            key: Some("p_ret_15".to_string()),
+            name: Some("Ret 15%".to_string()),
+            amount: Some("15".to_string()),
+            scope: Some("purchases".to_string()),
+            group: Some("retention".to_string()),
+            tax_type: Some("percent".to_string()),
         }];
         assert_eq!(
             resolve_tax_key(&taxes, "purchases", "retention", "15"),
@@ -1093,12 +1109,12 @@ mod tests {
     #[test]
     fn test_tax_key_resolution_decimal_match() {
         let taxes = vec![Tax {
-            key: "p_iva_21".to_string(),
-            name: "IVA 21%".to_string(),
-            amount: "21".to_string(),
-            scope: "purchases".to_string(),
-            group: "iva".to_string(),
-            tax_type: "percent".to_string(),
+            key: Some("p_iva_21".to_string()),
+            name: Some("IVA 21%".to_string()),
+            amount: Some("21".to_string()),
+            scope: Some("purchases".to_string()),
+            group: Some("iva".to_string()),
+            tax_type: Some("percent".to_string()),
         }];
         assert_eq!(
             resolve_tax_key(&taxes, "purchases", "iva", "21.0"),
@@ -1109,14 +1125,40 @@ mod tests {
     #[test]
     fn test_tax_key_resolution_no_match() {
         let taxes = vec![Tax {
-            key: "p_iva_21".to_string(),
-            name: "IVA 21%".to_string(),
-            amount: "21".to_string(),
-            scope: "purchases".to_string(),
-            group: "iva".to_string(),
-            tax_type: "percent".to_string(),
+            key: Some("p_iva_21".to_string()),
+            name: Some("IVA 21%".to_string()),
+            amount: Some("21".to_string()),
+            scope: Some("purchases".to_string()),
+            group: Some("iva".to_string()),
+            tax_type: Some("percent".to_string()),
         }];
         assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "10"), None);
+    }
+
+    #[test]
+    fn test_tax_key_resolution_skips_null_key() {
+        let taxes = vec![Tax {
+            key: None, // null key → unusable
+            name: Some("IVA 21%".to_string()),
+            amount: Some("21".to_string()),
+            scope: Some("purchases".to_string()),
+            group: Some("iva".to_string()),
+            tax_type: Some("percent".to_string()),
+        }];
+        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21"), None);
+    }
+
+    #[test]
+    fn test_tax_key_resolution_skips_null_scope() {
+        let taxes = vec![Tax {
+            key: Some("p_iva_21".to_string()),
+            name: Some("IVA 21%".to_string()),
+            amount: Some("21".to_string()),
+            scope: None, // null scope → no match
+            group: Some("iva".to_string()),
+            tax_type: Some("percent".to_string()),
+        }];
+        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21"), None);
     }
 
     // 14.7: Expense account matching tests
