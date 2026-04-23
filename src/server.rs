@@ -255,7 +255,7 @@ impl HoldedMcp {
         Ok(CallToolResult::success(content))
     }
 
-    #[tool(name = "finish_invoice_upload", description = "Complete invoice upload with extracted data", vis = pub)]
+    #[tool(name = "finish_invoice_upload", description = "Complete purchase invoice upload with extracted data. docType must be 'purchase' (purchase invoice from a supplier) or 'purchaserefund' (refund/credit from a supplier). Sales-side document types are not supported.", vis = pub)]
     pub async fn finish_invoice_upload(
         &self,
         #[tool(param)] params: FinishInvoiceParams,
@@ -280,9 +280,20 @@ impl HoldedMcp {
             })?
         };
 
-        // Validate send_email
-        if params.send_email.is_some() && params.doc_type != "invoice" {
-            return Err("send_email is only supported for sales invoices (doc_type: \"invoice\"). Remove send_email and retry, or use send_document as an escape hatch after creation.".to_string());
+        // Only purchase-side document types are supported
+        if !is_purchase_side(&params.doc_type) {
+            return Err(format!(
+                "Unsupported docType '{}'. This tool only supports 'purchase' and 'purchaserefund'. \
+                 Use the Holded web UI or API directly for sales-side documents.",
+                params.doc_type
+            ));
+        }
+
+        // send_email is not supported for purchase documents
+        if params.send_email.is_some() {
+            return Err("send_email is not supported for purchase documents. \
+                 Use send_document after creation instead."
+                .to_string());
         }
 
         // Resolve contact

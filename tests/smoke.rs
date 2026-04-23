@@ -150,7 +150,9 @@ async fn test_graceful_shutdown_sigterm_idle() {
         .spawn()
         .expect("server process should spawn");
 
-    sleep(Duration::from_millis(300)).await;
+    // Allow enough time for server init + signal handler setup.
+    // 300ms works locally but is too tight in the nix sandbox.
+    sleep(Duration::from_millis(1000)).await;
 
     let pid = child.id().expect("child PID should be available");
     let kill_status = std::process::Command::new("kill")

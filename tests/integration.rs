@@ -743,73 +743,21 @@ async fn test_finish_invoice_numbering_series() {
         .await;
 }
 
-// 15.11: Test finish_invoice_upload email send
+// 15.11: Test finish_invoice_upload rejects sales invoice docType
 #[tokio::test]
-async fn test_finish_invoice_email_send() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
+async fn test_finish_invoice_rejects_sales_doc_type() {
+    let client = HoldedClient::new("test".to_string());
     let mcp = HoldedMcp::new(client);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-email",
-            "name": "Email Client",
-            "code": "ES00000003",
-            "type": "client"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/taxes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/documents/invoice"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "doc-email",
-            "invoiceNum": "F-0001",
-            "contactId": "contact-email",
-            "date": 1700000000,
-            "total": "121.00",
-            "items": []
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path_regex(
-            r"/api/invoicing/v1/documents/invoice/doc-email/attach",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/documents/invoice/doc-email/send"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     let result = mcp
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "invoice".to_string(),
-            contact_name: "Email Client".to_string(),
-            contact_nif: Some("ES00000003".to_string()),
+            contact_name: "Test".to_string(),
+            contact_nif: None,
             contact_address: None,
             contact_city: None,
             contact_postal_code: None,
@@ -819,22 +767,18 @@ async fn test_finish_invoice_email_send() {
             date: "2026-01-15".to_string(),
             due_date: None,
             notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                vat_percent: None,
-                retention_percent: None,
-                discount: None,
-            }],
+            items: vec![],
             expenses_account: None,
             numbering_series: None,
             currency: None,
-            send_email: Some("test@example.com".to_string()),
+            send_email: None,
         })
         .await;
 
-    assert!(result.contains("email_sent") && result.contains("true"));
+    assert!(
+        result.contains("Unsupported docType") && result.contains("invoice"),
+        "should reject 'invoice' docType: {result}"
+    );
 }
 
 // 15.12: Test find_or_create_supplier existing
@@ -1177,75 +1121,21 @@ async fn test_field_mappings() {
         .await;
 }
 
-// 15.18: Test email send failure
+// 15.18: Test finish_invoice_upload rejects creditnote docType
 #[tokio::test]
-async fn test_finish_invoice_email_failure() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
+async fn test_finish_invoice_rejects_creditnote() {
+    let client = HoldedClient::new("test".to_string());
     let mcp = HoldedMcp::new(client);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-fail-email",
-            "name": "Fail Email Client",
-            "code": "ES44444444",
-            "type": "client"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/taxes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/documents/invoice"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "doc-fail-email",
-            "invoiceNum": "F-0002",
-            "contactId": "contact-fail-email",
-            "date": 1700000000,
-            "total": "100.00",
-            "items": []
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path_regex(
-            r"/api/invoicing/v1/documents/invoice/doc-fail-email/attach",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path(
-            "/api/invoicing/v1/documents/invoice/doc-fail-email/send",
-        ))
-        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"error": "smtp failure"})))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     let result = mcp
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
-            doc_type: "invoice".to_string(),
-            contact_name: "Fail Email Client".to_string(),
-            contact_nif: Some("ES44444444".to_string()),
+            doc_type: "creditnote".to_string(),
+            contact_name: "Test".to_string(),
+            contact_nif: None,
             contact_address: None,
             contact_city: None,
             contact_postal_code: None,
@@ -1255,23 +1145,18 @@ async fn test_finish_invoice_email_failure() {
             date: "2026-01-15".to_string(),
             due_date: None,
             notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                vat_percent: None,
-                retention_percent: None,
-                discount: None,
-            }],
+            items: vec![],
             expenses_account: None,
             numbering_series: None,
             currency: None,
-            send_email: Some("fail@example.com".to_string()),
+            send_email: None,
         })
         .await;
 
-    assert!(result.contains("email_sent") && result.contains("false"));
-    assert!(result.contains("doc-fail-email"));
+    assert!(
+        result.contains("Unsupported docType") && result.contains("creditnote"),
+        "should reject 'creditnote' docType: {result}"
+    );
 }
 
 // 15.19: Test invalid numbering series
@@ -1353,7 +1238,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
     assert!(result.contains("error") || result.contains("numbering series"));
 }
 
-// 15.20: Test send_email on purchase doc_type
+// 15.20: Test send_email rejected for purchase documents
 #[tokio::test]
 async fn test_send_email_purchase_error() {
     let client = HoldedClient::new("test".to_string());
@@ -1385,7 +1270,10 @@ async fn test_send_email_purchase_error() {
         })
         .await;
 
-    assert!(result.contains("send_email") && result.contains("invoice"));
+    assert!(
+        result.contains("send_email") && result.contains("not supported"),
+        "should reject send_email for purchase documents: {result}"
+    );
 }
 
 // 15.21: Test purchaserefund doc_type
@@ -1473,66 +1361,21 @@ async fn test_finish_invoice_purchaserefund() {
         .await;
 }
 
-// 15.22: Test creditnote doc_type
+// 15.22: Test finish_invoice_upload rejects estimate docType
 #[tokio::test]
-async fn test_finish_invoice_creditnote() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
+async fn test_finish_invoice_rejects_estimate() {
+    let client = HoldedClient::new("test".to_string());
     let mcp = HoldedMcp::new(client);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-credit",
-            "name": "Credit Client",
-            "code": "ES77777777",
-            "type": "client"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/taxes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/documents/creditnote"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "doc-credit",
-            "invoiceNum": "CN-0001",
-            "contactId": "contact-credit",
-            "date": 1700000000,
-            "total": "75.00",
-            "items": []
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path_regex(
-            r"/api/invoicing/v1/documents/creditnote/doc-credit/attach",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    let _ = mcp
+    let result = mcp
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
-            doc_type: "creditnote".to_string(),
-            contact_name: "Credit Client".to_string(),
-            contact_nif: Some("ES77777777".to_string()),
+            doc_type: "estimate".to_string(),
+            contact_name: "Test".to_string(),
+            contact_nif: None,
             contact_address: None,
             contact_city: None,
             contact_postal_code: None,
@@ -1542,82 +1385,35 @@ async fn test_finish_invoice_creditnote() {
             date: "2026-01-15".to_string(),
             due_date: None,
             notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Credit item".to_string(),
-                units: "1".to_string(),
-                unit_price: "75".to_string(),
-                vat_percent: None,
-                retention_percent: None,
-                discount: None,
-            }],
+            items: vec![],
             expenses_account: None,
             numbering_series: None,
             currency: None,
             send_email: None,
         })
         .await;
+
+    assert!(
+        result.contains("Unsupported docType") && result.contains("estimate"),
+        "should reject 'estimate' docType: {result}"
+    );
 }
 
-// 15.23: Test receiptnote doc_type
+// 15.23: Test finish_invoice_upload rejects receiptnote docType
 #[tokio::test]
-async fn test_finish_invoice_receiptnote() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
+async fn test_finish_invoice_rejects_receiptnote() {
+    let client = HoldedClient::new("test".to_string());
     let mcp = HoldedMcp::new(client);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-receipt",
-            "name": "Receipt Client",
-            "code": "ES88888888",
-            "type": "client"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/taxes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/documents/receiptnote"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "doc-receipt",
-            "invoiceNum": "RN-0001",
-            "contactId": "contact-receipt",
-            "date": 1700000000,
-            "total": "200.00",
-            "items": []
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path_regex(
-            r"/api/invoicing/v1/documents/receiptnote/doc-receipt/attach",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    let _ = mcp
+    let result = mcp
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "receiptnote".to_string(),
-            contact_name: "Receipt Client".to_string(),
-            contact_nif: Some("ES88888888".to_string()),
+            contact_name: "Test".to_string(),
+            contact_nif: None,
             contact_address: None,
             contact_city: None,
             contact_postal_code: None,
@@ -1627,20 +1423,18 @@ async fn test_finish_invoice_receiptnote() {
             date: "2026-01-15".to_string(),
             due_date: None,
             notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Receipt item".to_string(),
-                units: "1".to_string(),
-                unit_price: "200".to_string(),
-                vat_percent: None,
-                retention_percent: None,
-                discount: None,
-            }],
+            items: vec![],
             expenses_account: None,
             numbering_series: None,
             currency: None,
             send_email: None,
         })
         .await;
+
+    assert!(
+        result.contains("Unsupported docType") && result.contains("receiptnote"),
+        "should reject 'receiptnote' docType: {result}"
+    );
 }
 
 // 15.24: Session survives failed finish_invoice_upload (can retry)
