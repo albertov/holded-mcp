@@ -292,4 +292,55 @@ mod tests {
         assert_eq!(tax.group, None);
         assert_eq!(tax.tax_type, None);
     }
+
+    /// The Holded Create Contact API returns {"status":1, "info":"Created", "id":"..."}
+    /// with "id" (no underscore), unlike GET/list which returns "_id".
+    /// Contact must deserialize from both.
+    #[test]
+    fn contact_deserializes_create_response() {
+        let json = r#"{"status": 1, "info": "Created", "id": "abc123"}"#;
+        let contact: Contact =
+            serde_json::from_str(json).expect("should deserialize create response");
+        assert_eq!(
+            contact.id.as_deref(),
+            Some("abc123"),
+            "id field must deserialize from 'id' (no underscore) in create responses"
+        );
+    }
+
+    /// GET/list responses use "_id" — must still work.
+    #[test]
+    fn contact_deserializes_get_response() {
+        let json = r#"{"_id": "xyz789", "name": "Test", "code": "NIF123"}"#;
+        let contact: Contact =
+            serde_json::from_str(json).expect("should deserialize get response");
+        assert_eq!(contact.id.as_deref(), Some("xyz789"));
+        assert_eq!(contact.name.as_deref(), Some("Test"));
+        assert_eq!(contact.nif.as_deref(), Some("NIF123"));
+    }
+
+    /// The Holded Create Document API returns {"status":1, "id":"...", "invoiceNum":"..."}
+    /// with "id" (no underscore), unlike GET/list which returns "_id".
+    #[test]
+    fn document_deserializes_create_response() {
+        let json = r#"{"status": 1, "id": "doc456", "invoiceNum": "P-001"}"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("should deserialize create response");
+        assert_eq!(
+            doc.id, "doc456",
+            "id field must deserialize from 'id' (no underscore) in create responses"
+        );
+        assert_eq!(doc.invoice_num, "P-001");
+    }
+
+    /// GET/list responses use "_id" — must still work.
+    #[test]
+    fn document_deserializes_get_response() {
+        let json =
+            r#"{"_id": "doc789", "invoiceNum": "P-002", "contactId": "c1", "date": 1700000000}"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("should deserialize get response");
+        assert_eq!(doc.id, "doc789");
+        assert_eq!(doc.invoice_num, "P-002");
+    }
 }
