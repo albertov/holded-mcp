@@ -2318,8 +2318,10 @@ async fn test_list_documents_currency_warning() {
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client, None);
 
+    // Page 1: return docs with mixed currencies
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
                 "id": "d1", "docNumber": "P-1", "contact": "c1",
@@ -2336,6 +2338,15 @@ async fn test_list_documents_currency_warning() {
         .mount(&server)
         .await;
 
+    // Page 2: empty (signals end of iteration)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     let result = mcp
         .list_documents(holded_mcp::tools::escape_hatch::ListDocumentsParams {
             doc_type: "purchase".to_string(),
@@ -2343,7 +2354,10 @@ async fn test_list_documents_currency_warning() {
             date_to: None,
             paid: None,
             contact_id: None,
-            page: None,
+            billed: None,
+            sort: None,
+            limit: 10,
+            offset: 0,
         })
         .await;
 
@@ -2358,12 +2372,12 @@ async fn test_list_documents_currency_warning() {
 }
 
 #[tokio::test]
-async fn test_list_documents_has_more_at_40() {
+async fn test_list_documents_has_more_with_limit() {
     let server = mock_server().await;
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client, None);
 
-    let docs: Vec<_> = (0..40)
+    let docs: Vec<_> = (0..15)
         .map(|i| {
             json!({
                 "id": format!("d{i}"),
@@ -2376,9 +2390,20 @@ async fn test_list_documents_has_more_at_40() {
         })
         .collect();
 
+    // Page 1: return 15 docs
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!(docs)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Page 2: empty
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
         .expect(1)
         .mount(&server)
         .await;
@@ -2390,7 +2415,10 @@ async fn test_list_documents_has_more_at_40() {
             date_to: None,
             paid: None,
             contact_id: None,
-            page: None,
+            billed: None,
+            sort: None,
+            limit: 10,
+            offset: 0,
         })
         .await;
 
@@ -2399,23 +2427,34 @@ async fn test_list_documents_has_more_at_40() {
         "should contain hasMore: {result}"
     );
     assert!(
-        result.contains("paginationNote"),
-        "should contain paginationNote: {result}"
+        result.contains("\"totalCount\":15"),
+        "should contain totalCount: {result}"
     );
     assert!(
-        result.contains("\"resultCount\":40"),
+        result.contains("\"resultCount\":10"),
         "should contain resultCount: {result}"
+    );
+    assert!(
+        result.contains("\"nextOffset\":10"),
+        "should contain nextOffset: {result}"
+    );
+    // Old paginationNote should be gone
+    assert!(
+        !result.contains("paginationNote"),
+        "should NOT contain paginationNote: {result}"
     );
 }
 
 #[tokio::test]
-async fn test_list_documents_no_has_more_under_40() {
+async fn test_list_documents_no_has_more_under_limit() {
     let server = mock_server().await;
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client, None);
 
+    // Page 1: return 3 docs (under default limit of 10)
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
                 "id": "d1", "docNumber": "P-1", "contact": "c1",
@@ -2437,6 +2476,15 @@ async fn test_list_documents_no_has_more_under_40() {
         .mount(&server)
         .await;
 
+    // Page 2: empty
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     let result = mcp
         .list_documents(holded_mcp::tools::escape_hatch::ListDocumentsParams {
             doc_type: "purchase".to_string(),
@@ -2444,17 +2492,103 @@ async fn test_list_documents_no_has_more_under_40() {
             date_to: None,
             paid: None,
             contact_id: None,
-            page: None,
+            billed: None,
+            sort: None,
+            limit: 10,
+            offset: 0,
         })
         .await;
 
     assert!(
         !result.contains("hasMore"),
-        "should NOT contain hasMore for < 40 results: {result}"
+        "should NOT contain hasMore when all results fit in limit: {result}"
     );
     assert!(
         result.contains("\"resultCount\":3"),
         "should contain resultCount: {result}"
+    );
+    assert!(
+        result.contains("\"totalCount\":3"),
+        "should contain totalCount: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_documents_offset() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let docs: Vec<_> = (0..15)
+        .map(|i| {
+            json!({
+                "id": format!("d{i}"),
+                "docNumber": format!("P-{i}"),
+                "contact": "c1",
+                "date": 1700000000,
+                "total": 100,
+                "products": []
+            })
+        })
+        .collect();
+
+    // Page 1: return 15 docs
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!(docs)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Page 2: empty
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Request with offset=10, limit=10 → should get 5 remaining docs
+    let result = mcp
+        .list_documents(holded_mcp::tools::escape_hatch::ListDocumentsParams {
+            doc_type: "purchase".to_string(),
+            date_from: None,
+            date_to: None,
+            paid: None,
+            contact_id: None,
+            billed: None,
+            sort: None,
+            limit: 10,
+            offset: 10,
+        })
+        .await;
+
+    assert!(
+        result.contains("\"resultCount\":5"),
+        "should return 5 remaining docs: {result}"
+    );
+    assert!(
+        result.contains("\"totalCount\":15"),
+        "should contain totalCount: {result}"
+    );
+    assert!(
+        !result.contains("hasMore"),
+        "should NOT contain hasMore (all remaining fit): {result}"
+    );
+    // Verify we got the right docs (d10-d14)
+    assert!(
+        result.contains("\"id\":\"d10\""),
+        "should contain d10: {result}"
+    );
+    assert!(
+        result.contains("\"id\":\"d14\""),
+        "should contain d14: {result}"
+    );
+    assert!(
+        !result.contains("\"id\":\"d9\""),
+        "should NOT contain d9 (before offset): {result}"
     );
 }
 

@@ -216,7 +216,8 @@ impl HoldedClient {
         }
     }
 
-    async fn all_contacts(&self) -> Result<Vec<Contact>, HoldedError> {
+    /// Fetch all contacts by iterating API pages until empty.
+    pub async fn all_contacts(&self) -> Result<Vec<Contact>, HoldedError> {
         let mut all = Vec::new();
         let mut page = 1;
         loop {
@@ -252,11 +253,40 @@ impl HoldedClient {
         if let Some(ref contact_id) = params.contact_id {
             builder = builder.query(&[("contactid", contact_id)]);
         }
+        if let Some(billed) = params.billed {
+            builder = builder.query(&[("billed", &(billed as u8).to_string())]);
+        }
+        if let Some(ref sort) = params.sort {
+            builder = builder.query(&[("sort", &sort.to_string())]);
+        }
         if let Some(page) = params.page {
             builder = builder.query(&[("page", &page.to_string())]);
         }
 
         self.execute(builder).await
+    }
+
+    /// Fetch all documents matching `params` by iterating API pages until empty.
+    pub async fn all_documents(
+        &self,
+        doc_type: &str,
+        params: ListDocumentsParams,
+    ) -> Result<Vec<Document>, HoldedError> {
+        let mut all = Vec::new();
+        let mut page = 1u32;
+        loop {
+            let page_params = ListDocumentsParams {
+                page: Some(page),
+                ..params.clone()
+            };
+            let batch = self.list_documents(doc_type, page_params).await?;
+            if batch.is_empty() {
+                break;
+            }
+            all.extend(batch);
+            page += 1;
+        }
+        Ok(all)
     }
 
     pub async fn get_document(

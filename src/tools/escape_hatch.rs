@@ -6,8 +6,16 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ListContactsParams {
+    /// Maximum number of contacts to return (default: 10).
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// Number of contacts to skip (default: 0). Use with limit to paginate.
     #[serde(default)]
-    pub page: Option<u32>,
+    pub offset: u32,
+}
+
+fn default_limit() -> u32 {
+    10
 }
 
 // -- Get Contact --
@@ -79,12 +87,23 @@ pub struct ListDocumentsParams {
     pub date_from: Option<String>,
     #[serde(default)]
     pub date_to: Option<String>,
+    /// Filter by payment status: "unpaid", "paid", or "partial".
     #[serde(default)]
     pub paid: Option<String>,
     #[serde(default)]
     pub contact_id: Option<String>,
+    /// Filter by billed status: "billed" or "not_billed".
     #[serde(default)]
-    pub page: Option<u32>,
+    pub billed: Option<String>,
+    /// Sort order: "created-asc" or "created-desc".
+    #[serde(default)]
+    pub sort: Option<String>,
+    /// Maximum number of documents to return (default: 10).
+    #[serde(default = "default_limit")]
+    pub limit: u32,
+    /// Number of documents to skip (default: 0). Use with limit to paginate.
+    #[serde(default)]
+    pub offset: u32,
 }
 
 // -- Get Document --

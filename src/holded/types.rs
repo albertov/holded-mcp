@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::{Deserialize, Deserializer, Serialize};
 
 // -- Serde helpers for Holded's inconsistent API --
@@ -321,12 +323,30 @@ pub struct NewDocumentItem {
     pub discount_percent: Option<String>,
 }
 
+/// Sort order for document list queries.
+#[derive(Debug, Clone, Copy)]
+pub enum DocumentSort {
+    CreatedAsc,
+    CreatedDesc,
+}
+
+impl fmt::Display for DocumentSort {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CreatedAsc => write!(f, "created-asc"),
+            Self::CreatedDesc => write!(f, "created-desc"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ListDocumentsParams {
     pub date_from: Option<i64>,
     pub date_to: Option<i64>,
     pub paid: Option<i64>,
     pub contact_id: Option<String>,
+    pub billed: Option<bool>,
+    pub sort: Option<DocumentSort>,
     pub page: Option<u32>,
 }
 

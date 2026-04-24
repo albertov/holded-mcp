@@ -116,8 +116,6 @@ update_contact(
 
 Contact updates are partial — only the fields you provide are changed. This is safe to apply on any contact regardless of document status."#;
 
-/// Holded API page size for list endpoints.
-const LIST_PAGE_SIZE: usize = 40;
 
 #[derive(Clone)]
 pub struct HoldedMcp {
@@ -922,10 +920,26 @@ impl HoldedMcp {
 // -- Escape Hatch: Contacts --
 
 impl HoldedMcp {
-    #[tool(name = "list_contacts", description = "List contacts from Holded", vis = pub)]
+    #[tool(name = "list_contacts", description = "List contacts from Holded. Supports limit/offset pagination.", vis = pub)]
     pub async fn list_contacts(&self, #[tool(param)] params: ListContactsParams) -> String {
-        match self.client.list_contacts(params.page).await {
-            Ok(contacts) => serde_json::json!({ "contacts": contacts }).to_string(),
+        match self.client.all_contacts().await {
+            Ok(all) => {
+                let total = all.len();
+                let offset = params.offset as usize;
+                let limit = params.limit as usize;
+
+                let page: Vec<_> = all.into_iter().skip(offset).take(limit).collect();
+                let count = page.len();
+
+                let mut result = serde_json::json!({ "contacts": page });
+                result["resultCount"] = serde_json::json!(count);
+                result["totalCount"] = serde_json::json!(total);
+                if offset + count < total {
+                    result["hasMore"] = serde_json::json!(true);
+                    result["nextOffset"] = serde_json::json!(offset + count);
+                }
+                result.to_string()
+            }
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
     }
@@ -1094,7 +1108,7 @@ impl HoldedMcp {
 // -- Escape Hatch: Documents --
 
 impl HoldedMcp {
-    #[tool(name = "list_documents", description = "List documents by type with optional filters. Returns up to 40 documents per page. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
+    #[tool(name = "list_documents", description = "List documents by type with optional filters. Supports limit/offset pagination. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
     pub async fn list_documents(
         &self,
         #[tool(param)] params: crate::tools::escape_hatch::ListDocumentsParams,
@@ -1112,6 +1126,30 @@ impl HoldedMcp {
             },
         };
 
+        let billed = match params.billed.as_deref() {
+            None => None,
+            Some("billed") => Some(true),
+            Some("not_billed") => Some(false),
+            Some(s) => {
+                return serde_json::json!({ "error": format!("Invalid billed filter: '{}'. Use 'billed' or 'not_billed'.", s) })
+                    .to_string();
+            }
+        };
+
+        let sort = match params.sort.as_deref() {
+            None => None,
+            Some("created-asc") => {
+                Some(crate::holded::types::DocumentSort::CreatedAsc)
+            }
+            Some("created-desc") => {
+                Some(crate::holded::types::DocumentSort::CreatedDesc)
+            }
+            Some(s) => {
+                return serde_json::json!({ "error": format!("Invalid sort: '{}'. Use 'created-asc' or 'created-desc'.", s) })
+                    .to_string();
+            }
+        };
+
         let date_from = params
             .date_from
             .as_ref()
@@ -1123,44 +1161,51 @@ impl HoldedMcp {
             .and_then(|d| IsoDate::parse(d).ok())
             .map(|d| d.to_timestamp());
 
-        let list_params = crate::holded::types::ListDocumentsParams {
+        let client_params = crate::holded::types::ListDocumentsParams {
             date_from,
             date_to,
             paid,
             contact_id: params.contact_id.clone(),
-            page: params.page,
+            billed,
+            sort,
+            page: None, // all_documents handles paging internally
         };
 
         match self
             .client
-            .list_documents(&params.doc_type, list_params)
+            .all_documents(&params.doc_type, client_params)
             .await
         {
-            Ok(docs) => {
+            Ok(all_docs) => {
+                let total = all_docs.len();
+                let offset = params.offset as usize;
+                let limit = params.limit as usize;
+
+                // Slice to requested window
+                let page_docs: Vec<_> =
+                    all_docs.into_iter().skip(offset).take(limit).collect();
+
                 // Collect non-EUR currencies before docs are consumed by serialization
-                let non_eur_currencies: std::collections::BTreeSet<String> = docs
+                let non_eur_currencies: std::collections::BTreeSet<String> = page_docs
                     .iter()
                     .filter(|d| currency_warning(d).is_some())
                     .filter_map(|d| d.currency.as_deref().map(|c| c.to_uppercase()))
                     .collect();
 
-                let count = docs.len();
-                let mut result = serde_json::json!({ "documents": docs });
+                let count = page_docs.len();
+                let mut result = serde_json::json!({ "documents": page_docs });
                 if let Some(arr) = result["documents"].as_array_mut() {
                     for doc in arr {
                         format_document_dates(doc);
                     }
                 }
 
-                // Pagination heuristic
+                // Accurate pagination
                 result["resultCount"] = serde_json::json!(count);
-                if count >= LIST_PAGE_SIZE {
+                result["totalCount"] = serde_json::json!(total);
+                if offset + count < total {
                     result["hasMore"] = serde_json::json!(true);
-                    result["paginationNote"] = serde_json::json!(format!(
-                        "Received {count} results (page limit). \
-                         Call with page: {} to check for more.",
-                        params.page.unwrap_or(1) + 1
-                    ));
+                    result["nextOffset"] = serde_json::json!(offset + count);
                 }
 
                 // Aggregate currency warning
