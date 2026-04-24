@@ -23,6 +23,7 @@ use crate::tools::utility::{CalculateParams, calculate};
 const INSTRUCTIONS: &str = include_str!("../prompts/instructions.md");
 const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
 const INVOICE_LOOP_PROMPT: &str = include_str!("../prompts/invoice-loop.md");
+const REVIEW_LOOP_PROMPT: &str = include_str!("../prompts/review-loop.md");
 
 /// Holded API page size for list endpoints.
 const LIST_PAGE_SIZE: usize = 40;
@@ -195,6 +196,29 @@ impl ServerHandler for HoldedMcp {
                         required: Some(true),
                     }]),
                 },
+                rmcp::model::Prompt {
+                    name: "review_loop".into(),
+                    description: Some(
+                        "Review purchase invoices for a date range: visually verify each against its PDF, check contact data, report and fix discrepancies. Designed for autonomous loop iteration."
+                            .into(),
+                    ),
+                    arguments: Some(vec![
+                        rmcp::model::PromptArgument {
+                            name: "date_from".into(),
+                            description: Some(
+                                "Start date in ISO format (YYYY-MM-DD)".into(),
+                            ),
+                            required: Some(true),
+                        },
+                        rmcp::model::PromptArgument {
+                            name: "date_to".into(),
+                            description: Some(
+                                "End date in ISO format (YYYY-MM-DD)".into(),
+                            ),
+                            required: Some(true),
+                        },
+                    ]),
+                },
             ],
             next_cursor: None,
         })
@@ -234,6 +258,45 @@ impl ServerHandler for HoldedMcp {
                 Ok(GetPromptResult {
                     description: Some(
                         "Process invoices from a directory one at a time: import, hide, compress"
+                            .into(),
+                    ),
+                    messages: vec![rmcp::model::PromptMessage {
+                        role: rmcp::model::PromptMessageRole::User,
+                        content: rmcp::model::PromptMessageContent::text(prompt_text),
+                    }],
+                })
+            }
+            "review_loop" => {
+                let date_from = request
+                    .arguments
+                    .as_ref()
+                    .and_then(|args| args.get("date_from"))
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        rmcp::Error::invalid_params(
+                            "missing required argument: date_from",
+                            None,
+                        )
+                    })?;
+                let date_to = request
+                    .arguments
+                    .as_ref()
+                    .and_then(|args| args.get("date_to"))
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        rmcp::Error::invalid_params(
+                            "missing required argument: date_to",
+                            None,
+                        )
+                    })?;
+
+                let prompt_text = REVIEW_LOOP_PROMPT
+                    .replace("${DATE_FROM}", date_from)
+                    .replace("${DATE_TO}", date_to);
+
+                Ok(GetPromptResult {
+                    description: Some(
+                        "Review purchase invoices for a date range: verify against PDF, check contacts, fix discrepancies"
                             .into(),
                     ),
                     messages: vec![rmcp::model::PromptMessage {

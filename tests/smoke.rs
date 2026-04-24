@@ -334,3 +334,169 @@ async fn test_invoice_loop_prompt_requires_invoice_dir() {
 
     running.cancel().await.ok();
 }
+
+#[tokio::test]
+async fn test_review_loop_prompt_listed_and_returns_content() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    // Verify review_loop appears in prompt list
+    let prompts = running
+        .list_all_prompts()
+        .await
+        .expect("list_prompts should succeed");
+
+    let names: Vec<&str> = prompts.iter().map(|p| p.name.as_ref()).collect();
+    assert!(
+        names.contains(&"review_loop"),
+        "Expected review_loop prompt, got: {:?}",
+        names
+    );
+
+    // Verify it requires date_from and date_to arguments
+    let review_prompt = prompts.iter().find(|p| p.name == "review_loop").unwrap();
+    let args = review_prompt
+        .arguments
+        .as_ref()
+        .expect("should have arguments");
+    assert!(
+        args.iter().any(|a| a.name == "date_from"),
+        "Expected date_from argument, got: {:?}",
+        args
+    );
+    assert!(
+        args.iter().any(|a| a.name == "date_to"),
+        "Expected date_to argument, got: {:?}",
+        args
+    );
+
+    // Verify get_prompt substitutes dates
+    let params = GetPromptRequestParam {
+        name: "review_loop".to_string(),
+        arguments: Some(
+            serde_json::json!({"date_from": "2026-01-01", "date_to": "2026-03-31"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ),
+    };
+
+    let result = running
+        .get_prompt(params)
+        .await
+        .expect("get_prompt should succeed");
+
+    assert!(!result.messages.is_empty(), "Expected at least one message");
+
+    // Check that dates were substituted
+    if let rmcp::model::PromptMessageContent::Text { text } = &result.messages[0].content {
+        assert!(
+            text.contains("2026-01-01"),
+            "Expected DATE_FROM to be substituted with 2026-01-01"
+        );
+        assert!(
+            text.contains("2026-03-31"),
+            "Expected DATE_TO to be substituted with 2026-03-31"
+        );
+        assert!(
+            !text.contains("${DATE_FROM}"),
+            "DATE_FROM placeholder should have been replaced"
+        );
+        assert!(
+            !text.contains("${DATE_TO}"),
+            "DATE_TO placeholder should have been replaced"
+        );
+        assert!(
+            text.contains("review_document"),
+            "Prompt should reference review_document tool"
+        );
+        assert!(
+            text.contains("get_contact"),
+            "Prompt should reference get_contact tool"
+        );
+        assert!(
+            text.contains("update_contact"),
+            "Prompt should reference update_contact tool"
+        );
+        assert!(
+            text.contains("update_document"),
+            "Prompt should reference update_document tool"
+        );
+        assert!(
+            text.contains("calculate"),
+            "Prompt should reference calculate tool"
+        );
+    } else {
+        panic!("Expected text content in first message");
+    }
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_review_loop_prompt_requires_date_from() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    // Calling with only date_to should fail (missing date_from)
+    let params = GetPromptRequestParam {
+        name: "review_loop".to_string(),
+        arguments: Some(
+            serde_json::json!({"date_to": "2026-03-31"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ),
+    };
+
+    let result = running.get_prompt(params).await;
+    assert!(
+        result.is_err(),
+        "Should fail without required date_from argument"
+    );
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_review_loop_prompt_requires_date_to() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    // Calling with only date_from should fail (missing date_to)
+    let params = GetPromptRequestParam {
+        name: "review_loop".to_string(),
+        arguments: Some(
+            serde_json::json!({"date_from": "2026-01-01"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ),
+    };
+
+    let result = running.get_prompt(params).await;
+    assert!(
+        result.is_err(),
+        "Should fail without required date_to argument"
+    );
+
+    running.cancel().await.ok();
+}
