@@ -1072,13 +1072,13 @@ async fn test_pay_document() {
     let mcp = HoldedMcp::new(client);
 
     Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/payments"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc123/pay"))
         .and(body_partial_json(json!({"treasury": "treasury123"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "payment123",
-            "documentId": "doc123",
-            "date": 1700000000,
-            "amount": "100.00"
+            "status": 1,
+            "invoiceId": "doc123",
+            "invoiceNum": "P-001",
+            "paymentId": "payment123"
         })))
         .expect(1)
         .mount(&server)
@@ -1086,6 +1086,7 @@ async fn test_pay_document() {
 
     let result = mcp
         .pay_document(holded_mcp::tools::escape_hatch::PayDocumentParams {
+            doc_type: "purchase".to_string(),
             document_id: "doc123".to_string(),
             date: "2026-01-15".to_string(),
             amount: "100.00".to_string(),
@@ -2220,21 +2221,18 @@ async fn test_update_document_success() {
     );
 }
 
-// Bug 3: Silent payment failure should be detected and reported as error
+// Bug 3: Payment failure with non-success status should be detected and reported
 #[tokio::test]
-async fn test_pay_document_silent_failure() {
+async fn test_pay_document_failure_status() {
     let server = mock_server().await;
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client);
 
-    // Holded returns a payment object with empty fields for invalid treasury IDs
+    // API returns a non-success status (e.g., document is in draft)
     Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/payments"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc123/pay"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "69eab1e85570ac8dc600ba6e",
-            "amount": "",
-            "date": 0,
-            "documentId": ""
+            "status": 0
         })))
         .expect(1)
         .mount(&server)
@@ -2242,6 +2240,7 @@ async fn test_pay_document_silent_failure() {
 
     let result = mcp
         .pay_document(holded_mcp::tools::escape_hatch::PayDocumentParams {
+            doc_type: "purchase".to_string(),
             document_id: "doc123".to_string(),
             date: "2026-01-15".to_string(),
             amount: "41.86".to_string(),
@@ -2252,12 +2251,12 @@ async fn test_pay_document_silent_failure() {
 
     assert!(
         result.contains("error"),
-        "silent failure should be detected as error, got: {}",
+        "non-success status should be detected as error, got: {}",
         result
     );
     assert!(
-        result.contains("treasury"),
-        "error should mention treasury, got: {}",
+        result.contains("approved"),
+        "error should mention document approval, got: {}",
         result
     );
 }

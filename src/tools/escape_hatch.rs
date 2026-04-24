@@ -105,6 +105,7 @@ pub struct ListNumberingSeriesParams {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PayDocumentParams {
+    pub doc_type: String,
     pub document_id: String,
     pub date: String,
     pub amount: String,

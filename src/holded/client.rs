@@ -477,8 +477,16 @@ impl HoldedClient {
         self.execute(builder).await
     }
 
-    pub async fn pay_document(&self, payment: &NewPayment) -> Result<Payment, HoldedError> {
-        let url = format!("{}/payments", self.invoicing_base);
+    pub async fn pay_document(
+        &self,
+        doc_type: &str,
+        document_id: &str,
+        payment: &NewPayment,
+    ) -> Result<PayDocumentResponse, HoldedError> {
+        let url = format!(
+            "{}/documents/{}/{}/pay",
+            self.invoicing_base, doc_type, document_id
+        );
         let builder = self
             .inner
             .post(&url)

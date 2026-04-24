@@ -336,24 +336,25 @@ pub struct Treasury {
 
 // -- Payment --
 
+/// Response from `POST /documents/{docType}/{documentId}/pay`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Payment {
+pub struct PayDocumentResponse {
     #[serde(default)]
-    pub id: Option<String>,
-    #[serde(rename = "documentId", default)]
-    pub document_id: Option<String>,
-    #[serde(default)]
-    pub date: Option<i64>,
-    #[serde(rename = "amount", default, deserialize_with = "option_string_or_number")]
-    pub amount: Option<String>,
+    pub status: Option<i64>,
+    #[serde(rename = "invoiceId", default)]
+    pub invoice_id: Option<String>,
+    #[serde(rename = "invoiceNum", default)]
+    pub invoice_num: Option<String>,
+    #[serde(rename = "paymentId", default)]
+    pub payment_id: Option<String>,
 }
 
+/// Request body for `POST /documents/{docType}/{documentId}/pay`.
+/// `document_id` and `doc_type` go in the URL, not the body.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewPayment {
-    #[serde(rename = "documentId")]
-    pub document_id: String,
     pub date: i64,
     pub amount: String,
     pub treasury: String,
@@ -548,25 +549,33 @@ mod tests {
         assert_eq!(doc.total, None);
     }
 
-    /// Payment amount can come back as a number from the API.
+    /// PayDocumentResponse: successful payment
     #[test]
-    fn payment_deserializes_numeric_amount() {
-        let json = r#"{"id": "pay001", "documentId": "doc1", "date": 1700000000, "amount": 41.86}"#;
-        let payment: Payment =
-            serde_json::from_str(json).expect("numeric amount should deserialize to string");
-        assert_eq!(payment.amount.as_deref(), Some("41.86"));
+    fn pay_document_response_deserializes_success() {
+        let json = r#"{
+            "status": 1,
+            "invoiceId": "doc123",
+            "invoiceNum": "P-001",
+            "paymentId": "pay456"
+        }"#;
+        let resp: PayDocumentResponse =
+            serde_json::from_str(json).expect("should deserialize success response");
+        assert_eq!(resp.status, Some(1));
+        assert_eq!(resp.invoice_id.as_deref(), Some("doc123"));
+        assert_eq!(resp.invoice_num.as_deref(), Some("P-001"));
+        assert_eq!(resp.payment_id.as_deref(), Some("pay456"));
     }
 
-    /// Payment with empty/missing fields (Bug 3: silent failure detection).
+    /// PayDocumentResponse with missing fields
     #[test]
-    fn payment_deserializes_empty_response() {
-        let json = r#"{}"#;
-        let payment: Payment =
-            serde_json::from_str(json).expect("empty payment should deserialize with Nones");
-        assert_eq!(payment.id, None);
-        assert_eq!(payment.document_id, None);
-        assert_eq!(payment.date, None);
-        assert_eq!(payment.amount, None);
+    fn pay_document_response_deserializes_partial() {
+        let json = r#"{"status": 0}"#;
+        let resp: PayDocumentResponse =
+            serde_json::from_str(json).expect("should deserialize partial response");
+        assert_eq!(resp.status, Some(0));
+        assert_eq!(resp.invoice_id, None);
+        assert_eq!(resp.invoice_num, None);
+        assert_eq!(resp.payment_id, None);
     }
 
     /// Treasury: real API shape (id not _id, balance as number, accountNumber as number)

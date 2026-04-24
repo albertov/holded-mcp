@@ -994,7 +994,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "pay_document", description = "Register a payment for a document. IMPORTANT: call list_treasuries first to get a valid treasury ID. Never guess treasury IDs — invalid IDs cause silent failures.", vis = pub)]
+    #[tool(name = "pay_document", description = "Register a payment for a document. Requires doc_type (e.g. 'purchase', 'invoice') and document_id. IMPORTANT: call list_treasuries first to get a valid treasury ID.", vis = pub)]
     pub async fn pay_document(&self, #[tool(param)] params: PayDocumentParams) -> String {
         match self.pay_document_impl(&params).await {
             Ok(s) => s,
@@ -1008,34 +1008,35 @@ impl HoldedMcp {
             .to_timestamp();
 
         let payment = NewPayment {
-            document_id: params.document_id.clone(),
             date: date_ts,
             amount: params.amount.clone(),
             treasury: params.treasury_id.clone(),
             description: params.description.clone(),
         };
 
-        match self.client.pay_document(&payment).await {
-            Ok(p) => {
-                // Bug 3: Holded returns an empty payment object for invalid treasury IDs
-                // instead of an error.  Fields may be absent (None) or present but
-                // empty/zero.  Detect both cases and surface a clear error.
-                let payment_empty = p
-                    .amount
-                    .as_deref()
-                    .is_none_or(|a| a.is_empty())
-                    || p.date.is_none_or(|d| d == 0)
-                    || p
-                        .document_id
-                        .as_deref()
-                        .is_none_or(|d| d.is_empty());
-                if payment_empty {
-                    Err("Payment failed: the API returned an empty payment object. \
-                         This usually means the treasury ID is invalid. \
-                         Use list_treasuries to find valid treasury IDs."
-                        .to_string())
+        match self
+            .client
+            .pay_document(&params.doc_type, &params.document_id, &payment)
+            .await
+        {
+            Ok(resp) => {
+                if resp.status == Some(1) {
+                    Ok(serde_json::json!({
+                        "payment": {
+                            "paymentId": resp.payment_id,
+                            "invoiceId": resp.invoice_id,
+                            "invoiceNum": resp.invoice_num,
+                            "status": resp.status,
+                        }
+                    })
+                    .to_string())
                 } else {
-                    Ok(serde_json::json!({ "payment": p }).to_string())
+                    Err(format!(
+                        "Payment failed: API returned status {:?}. \
+                         Check that the document is approved (not draft) \
+                         and the treasury ID is valid.",
+                        resp.status
+                    ))
                 }
             }
             Err(e) => Err(format!("Failed to pay document: {}", e)),
