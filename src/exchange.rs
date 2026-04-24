@@ -7,6 +7,8 @@ use std::str::FromStr;
 
 use rust_decimal::Decimal;
 
+use crate::date::IsoDate;
+
 // ---------------------------------------------------------------------------
 // Currency enum — used everywhere internally, String only at boundaries
 // ---------------------------------------------------------------------------
@@ -164,10 +166,10 @@ pub type Quotes = HashMap<Currency, f64>;
 #[async_trait::async_trait]
 pub trait ForexCache: Send + Sync {
     /// Read cached quotes for a date. Returns None if no cache entry exists.
-    async fn get(&self, date: &str) -> Result<Option<Quotes>, ExchangeError>;
+    async fn get(&self, date: IsoDate) -> Result<Option<Quotes>, ExchangeError>;
 
     /// Write/merge quotes for a date. Merges new keys into existing dict.
-    async fn put(&self, date: &str, quotes: &Quotes) -> Result<(), ExchangeError>;
+    async fn put(&self, date: IsoDate, quotes: &Quotes) -> Result<(), ExchangeError>;
 }
 
 // ---------------------------------------------------------------------------
@@ -183,14 +185,14 @@ impl FileSystemForexCache {
         Self { dir }
     }
 
-    fn path_for_date(&self, date: &str) -> PathBuf {
-        self.dir.join(format!("forex-prices-{date}.json"))
+    fn path_for_date(&self, date: IsoDate) -> PathBuf {
+        self.dir.join(format!("forex-prices-{}.json", date.0))
     }
 }
 
 #[async_trait::async_trait]
 impl ForexCache for FileSystemForexCache {
-    async fn get(&self, date: &str) -> Result<Option<Quotes>, ExchangeError> {
+    async fn get(&self, date: IsoDate) -> Result<Option<Quotes>, ExchangeError> {
         let path = self.path_for_date(date);
         if !path.exists() {
             return Ok(None);
@@ -209,7 +211,7 @@ impl ForexCache for FileSystemForexCache {
         Ok(Some(quotes))
     }
 
-    async fn put(&self, date: &str, quotes: &Quotes) -> Result<(), ExchangeError> {
+    async fn put(&self, date: IsoDate, quotes: &Quotes) -> Result<(), ExchangeError> {
         let path = self.path_for_date(date);
 
         // Read existing file if present, merge quotes into it
@@ -220,7 +222,7 @@ impl ForexCache for FileSystemForexCache {
             serde_json::json!({
                 "success": true,
                 "historical": true,
-                "date": date,
+                "date": date.0.to_string(),
                 "source": "USD",
                 "quotes": {}
             })
@@ -270,7 +272,7 @@ impl ExchangeRateClient {
     /// For others (GBP, CHF, ...): cross-rate = USDEUR / USD{FROM}.
     pub async fn get_rate(
         &self,
-        date: &str,
+        date: IsoDate,
         from_currency: Currency,
     ) -> Result<Decimal, ExchangeError> {
         // EUR → EUR is always 1
@@ -340,7 +342,7 @@ impl ExchangeRateClient {
     /// Holded direction: `stored_EUR × currencyChange = original_face_value`
     pub async fn get_currency_change(
         &self,
-        date: &str,
+        date: IsoDate,
         from_currency: Currency,
     ) -> Result<Decimal, ExchangeError> {
         let rate = self.get_rate(date, from_currency).await?;
@@ -355,7 +357,7 @@ impl ExchangeRateClient {
     /// Fetch quotes from CurrencyLayer historical API.
     async fn fetch_from_api(
         &self,
-        date: &str,
+        date: IsoDate,
         currencies: &[Currency],
     ) -> Result<Quotes, ExchangeError> {
         let currency_list: String = currencies
@@ -366,7 +368,7 @@ impl ExchangeRateClient {
 
         let url = format!(
             "http://api.currencylayer.com/historical?access_key={}&date={}&currencies={}",
-            self.api_key, date, currency_list
+            self.api_key, date.0, currency_list
         );
 
         let resp = self.http.get(&url).send().await?;
@@ -449,7 +451,13 @@ fn quotes_to_api_keys(quotes: &Quotes) -> HashMap<String, f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::date::IsoDate;
     use std::sync::Mutex;
+
+    /// Helper to construct IsoDate in tests
+    fn date(s: &str) -> IsoDate {
+        IsoDate::parse(s).unwrap()
+    }
 
     // -- Currency parsing tests (pure, no stubs involved) --------------------
 
@@ -517,7 +525,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = FileSystemForexCache::new(dir.path().to_path_buf());
 
-        let result = cache.get("2024-01-01").await.unwrap();
+        let result = cache.get(date("2024-01-01")).await.unwrap();
         assert!(result.is_none());
     }
 
@@ -533,7 +541,7 @@ mod tests {
         .unwrap();
 
         let cache = FileSystemForexCache::new(dir.path().to_path_buf());
-        let quotes = cache.get("2024-01-01").await.unwrap().unwrap();
+        let quotes = cache.get(date("2024-01-01")).await.unwrap().unwrap();
 
         assert_eq!(quotes.get(&Currency::EUR), Some(&0.905987));
         assert_eq!(quotes.len(), 1);
@@ -546,10 +554,10 @@ mod tests {
 
         let mut quotes = Quotes::new();
         quotes.insert(Currency::EUR, 0.906);
-        cache.put("2024-06-15", &quotes).await.unwrap();
+        cache.put(date("2024-06-15"), &quotes).await.unwrap();
 
         // Read back through get
-        let read_back = cache.get("2024-06-15").await.unwrap().unwrap();
+        let read_back = cache.get(date("2024-06-15")).await.unwrap().unwrap();
         assert_eq!(read_back.get(&Currency::EUR), Some(&0.906));
     }
 
@@ -569,10 +577,10 @@ mod tests {
         // Merge GBP into the existing file
         let mut new_quotes = Quotes::new();
         new_quotes.insert(Currency::GBP, 0.785);
-        cache.put("2024-01-01", &new_quotes).await.unwrap();
+        cache.put(date("2024-01-01"), &new_quotes).await.unwrap();
 
         // Both EUR (original) and GBP (new) should be present
-        let merged = cache.get("2024-01-01").await.unwrap().unwrap();
+        let merged = cache.get(date("2024-01-01")).await.unwrap().unwrap();
         assert_eq!(merged.get(&Currency::EUR), Some(&0.905987));
         assert_eq!(merged.get(&Currency::GBP), Some(&0.785));
     }
@@ -586,7 +594,7 @@ mod tests {
         }
 
         let cache = FileSystemForexCache::new(path);
-        let quotes = cache.get("2024-01-01").await.unwrap();
+        let quotes = cache.get(date("2024-01-01")).await.unwrap();
 
         if let Some(quotes) = quotes {
             // If the file exists, EUR quote must be present
@@ -601,7 +609,7 @@ mod tests {
 
     /// In-memory cache for testing ExchangeRateClient without filesystem
     struct MockCache {
-        data: Mutex<HashMap<String, Quotes>>,
+        data: Mutex<HashMap<IsoDate, Quotes>>,
     }
 
     impl MockCache {
@@ -611,9 +619,9 @@ mod tests {
             }
         }
 
-        fn with_quotes(date: &str, quotes: Quotes) -> Self {
+        fn with_quotes(d: IsoDate, quotes: Quotes) -> Self {
             let mut data = HashMap::new();
-            data.insert(date.to_string(), quotes);
+            data.insert(d, quotes);
             Self {
                 data: Mutex::new(data),
             }
@@ -622,13 +630,13 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ForexCache for MockCache {
-        async fn get(&self, date: &str) -> Result<Option<Quotes>, ExchangeError> {
-            Ok(self.data.lock().unwrap().get(date).cloned())
+        async fn get(&self, date: IsoDate) -> Result<Option<Quotes>, ExchangeError> {
+            Ok(self.data.lock().unwrap().get(&date).cloned())
         }
 
-        async fn put(&self, date: &str, quotes: &Quotes) -> Result<(), ExchangeError> {
+        async fn put(&self, date: IsoDate, quotes: &Quotes) -> Result<(), ExchangeError> {
             let mut data = self.data.lock().unwrap();
-            let entry = data.entry(date.to_string()).or_default();
+            let entry = data.entry(date).or_default();
             entry.extend(quotes);
             Ok(())
         }
@@ -638,14 +646,15 @@ mod tests {
     async fn get_rate_usd_returns_usdeur_directly() {
         let mut quotes = Quotes::new();
         quotes.insert(Currency::EUR, 0.906);
+        let d = date("2024-01-15");
 
-        let cache = MockCache::with_quotes("2024-01-15", quotes);
+        let cache = MockCache::with_quotes(d, quotes);
         let client = ExchangeRateClient::new(
             "test-key".to_string(),
             Box::new(cache),
         );
 
-        let rate = client.get_rate("2024-01-15", Currency::USD).await.unwrap();
+        let rate = client.get_rate(d, Currency::USD).await.unwrap();
         // 1 USD = 0.906 EUR
         assert_eq!(rate, Decimal::from_str("0.906").unwrap());
     }
@@ -655,14 +664,15 @@ mod tests {
         let mut quotes = Quotes::new();
         quotes.insert(Currency::EUR, 0.906);
         quotes.insert(Currency::GBP, 0.785);
+        let d = date("2024-01-15");
 
-        let cache = MockCache::with_quotes("2024-01-15", quotes);
+        let cache = MockCache::with_quotes(d, quotes);
         let client = ExchangeRateClient::new(
             "test-key".to_string(),
             Box::new(cache),
         );
 
-        let rate = client.get_rate("2024-01-15", Currency::GBP).await.unwrap();
+        let rate = client.get_rate(d, Currency::GBP).await.unwrap();
         // 1 GBP = USDEUR / USDGBP = 0.906 / 0.785 ≈ 1.1541
         let expected = Decimal::from_str("0.906").unwrap()
             / Decimal::from_str("0.785").unwrap();
@@ -673,16 +683,17 @@ mod tests {
     async fn get_currency_change_is_inverse_of_rate() {
         let mut quotes = Quotes::new();
         quotes.insert(Currency::EUR, 0.906);
+        let d = date("2024-01-15");
 
-        let cache = MockCache::with_quotes("2024-01-15", quotes);
+        let cache = MockCache::with_quotes(d, quotes);
         let client = ExchangeRateClient::new(
             "test-key".to_string(),
             Box::new(cache),
         );
 
-        let rate = client.get_rate("2024-01-15", Currency::USD).await.unwrap();
+        let rate = client.get_rate(d, Currency::USD).await.unwrap();
         let change = client
-            .get_currency_change("2024-01-15", Currency::USD)
+            .get_currency_change(d, Currency::USD)
             .await
             .unwrap();
 
@@ -699,7 +710,7 @@ mod tests {
             Box::new(cache),
         );
 
-        let rate = client.get_rate("2024-01-15", Currency::EUR).await.unwrap();
+        let rate = client.get_rate(date("2024-01-15"), Currency::EUR).await.unwrap();
         assert_eq!(rate, Decimal::ONE);
     }
 }

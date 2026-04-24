@@ -123,13 +123,18 @@ const LIST_PAGE_SIZE: usize = 40;
 pub struct HoldedMcp {
     client: HoldedClient,
     pending_uploads: Arc<Mutex<HashMap<uuid::Uuid, PendingUpload>>>,
+    exchange_client: Option<Arc<crate::exchange::ExchangeRateClient>>,
 }
 
 impl HoldedMcp {
-    pub fn new(client: HoldedClient) -> Self {
+    pub fn new(
+        client: HoldedClient,
+        exchange_client: Option<crate::exchange::ExchangeRateClient>,
+    ) -> Self {
         Self {
             client,
             pending_uploads: Arc::new(Mutex::new(HashMap::new())),
+            exchange_client: exchange_client.map(Arc::new),
         }
     }
 
@@ -222,6 +227,7 @@ impl ServerHandler for HoldedMcp {
             Self::pay_document_tool_attr(),
             Self::review_document_tool_attr(),
             Self::update_document_tool_attr(),
+            Self::get_exchange_rate_tool_attr(),
         ];
         Ok(rmcp::model::ListToolsResult {
             tools,
@@ -255,6 +261,7 @@ impl ServerHandler for HoldedMcp {
             "pay_document" => Self::pay_document_tool_call(tcc).await,
             "review_document" => Self::review_document_tool_call(tcc).await,
             "update_document" => Self::update_document_tool_call(tcc).await,
+            "get_exchange_rate" => Self::get_exchange_rate_tool_call(tcc).await,
             _ => Err(rmcp::Error::invalid_params("unknown tool", None)),
         }
     }
@@ -585,9 +592,9 @@ impl HoldedMcp {
         };
 
         // Build document
-        let date_ts = IsoDate::parse(&params.date)
-            .map_err(|e| e.to_string())?
-            .to_timestamp();
+        let invoice_date = IsoDate::parse(&params.date)
+            .map_err(|e| e.to_string())?;
+        let date_ts = invoice_date.to_timestamp();
 
         let due_date_ts = params
             .due_date
@@ -595,6 +602,37 @@ impl HoldedMcp {
             .and_then(|d| IsoDate::parse(d).ok().map(|d| d.to_timestamp()));
 
         let invoice_num = Some(params.supplier_invoice_num.clone());
+
+        // Resolve exchange rate for non-EUR currencies
+        let currency_change: Option<f64> = if let Some(ref c) = params.currency {
+            let currency_upper = c.to_uppercase();
+            if currency_upper != "EUR" {
+                let exchange = self.exchange_client.as_ref().ok_or_else(|| {
+                    "CURRENCYLAYER_API_KEY not set. Cannot create non-EUR invoices \
+                     without exchange rate configuration."
+                        .to_string()
+                })?;
+                let currency: crate::exchange::Currency =
+                    currency_upper.parse().map_err(|e: crate::exchange::ExchangeError| e.to_string())?;
+                let change = exchange
+                    .get_currency_change(invoice_date, currency)
+                    .await
+                    .map_err(|e| format!("Failed to fetch exchange rate: {e}"))?;
+                let rate = rust_decimal::Decimal::ONE / change;
+                warnings.push(format!(
+                    "Exchange rate for {}: 1 {} = {} EUR (currencyChange={})",
+                    params.date, currency_upper, rate, change
+                ));
+                use rust_decimal::prelude::ToPrimitive;
+                Some(change.to_f64().ok_or_else(|| {
+                    "Failed to convert exchange rate to f64".to_string()
+                })?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
 
         let new_doc = NewDocument {
             contact_id: contact_id.clone(),
@@ -607,6 +645,7 @@ impl HoldedMcp {
             invoice_num,
             num_serie_id,
             currency: params.currency.clone(),
+            currency_change,
             apply_contact_defaults: false,
         };
 
@@ -644,7 +683,9 @@ impl HoldedMcp {
             ));
         }
 
-        // Check total with precision-safe comparison
+        // Check total with precision-safe comparison.
+        // For non-EUR invoices, the stored total is in EUR while submitted total
+        // is in the original currency. Use currencyChange to convert for comparison.
         if let Some(ref submitted_total) = total {
             let submitted_dec: Option<rust_decimal::Decimal> = submitted_total.parse().ok();
             let stored_dec: Option<rust_decimal::Decimal> =
@@ -652,19 +693,58 @@ impl HoldedMcp {
 
             match (submitted_dec, stored_dec) {
                 (Some(sub), Some(sto)) => {
-                    let tolerance = rust_decimal::Decimal::new(1, 2); // 0.01
-                    if sub != rust_decimal::Decimal::ZERO && sto == rust_decimal::Decimal::ZERO {
+                    // For non-EUR: recover face value from stored EUR total
+                    let (expected_face_value, is_converted) = if let Some(ref rate_str) =
+                        stored.currency_change
+                    {
+                        if let Ok(rate) = rate_str.parse::<rust_decimal::Decimal>() {
+                            if rate != rust_decimal::Decimal::ONE {
+                                (sto * rate, true)
+                            } else {
+                                (sto, false)
+                            }
+                        } else {
+                            (sto, false)
+                        }
+                    } else {
+                        (sto, false)
+                    };
+
+                    let tolerance = if is_converted {
+                        // Wider tolerance for currency-converted amounts due to rounding
+                        rust_decimal::Decimal::new(5, 1) // 0.5
+                    } else {
+                        rust_decimal::Decimal::new(1, 2) // 0.01
+                    };
+
+                    if sub != rust_decimal::Decimal::ZERO
+                        && expected_face_value == rust_decimal::Decimal::ZERO
+                    {
                         verification_errors.push(format!(
                             "Total mismatch: submitted {} but stored 0. Check decimal separator (use '.' not ',')",
                             submitted_total
                         ));
-                    } else if (sub - sto).abs() > tolerance {
-                        verification_errors.push(format!(
-                            "Total mismatch: submitted {} but stored {} (diff: {})",
-                            submitted_total,
-                            stored.total.as_deref().unwrap_or("null"),
-                            (sub - sto).abs()
-                        ));
+                    } else if (sub - expected_face_value).abs() > tolerance {
+                        if is_converted {
+                            verification_errors.push(format!(
+                                "Total mismatch (currency-converted): submitted {} {} but stored {} EUR \
+                                 (face value {} {} via currencyChange={}; diff: {})",
+                                submitted_total,
+                                params.currency.as_deref().unwrap_or("?"),
+                                stored.total.as_deref().unwrap_or("null"),
+                                expected_face_value,
+                                params.currency.as_deref().unwrap_or("?"),
+                                stored.currency_change.as_deref().unwrap_or("?"),
+                                (sub - expected_face_value).abs()
+                            ));
+                        } else {
+                            verification_errors.push(format!(
+                                "Total mismatch: submitted {} but stored {} (diff: {})",
+                                submitted_total,
+                                stored.total.as_deref().unwrap_or("null"),
+                                (sub - sto).abs()
+                            ));
+                        }
                     }
                 }
                 (Some(sub), None) if sub != rust_decimal::Decimal::ZERO => {
@@ -754,7 +834,7 @@ impl HoldedMcp {
         };
 
         // Use verified (stored) total in response, not echoed input
-        Ok(serde_json::json!({
+        let mut result = serde_json::json!({
             "doc_id": doc.id,
             "invoice_num": doc.invoice_num.unwrap_or_default(),
             "supplier_invoice_num": params.supplier_invoice_num.clone(),
@@ -763,8 +843,11 @@ impl HoldedMcp {
             "total": stored.total.unwrap_or_else(|| "unknown".to_string()),
             "email_sent": email_sent,
             "warnings": warnings,
-        })
-        .to_string())
+        });
+        if let Some(rate) = currency_change {
+            result["currency_change"] = serde_json::json!(rate);
+        }
+        Ok(result.to_string())
     }
 
     #[tool(name = "find_or_create_supplier", description = "Search for supplier by NIF or create new one. Note: text fields (especially country) are accent-sensitive upstream — use exact accented forms (e.g. 'España' not 'Espana').", vis = pub)]
@@ -1393,6 +1476,59 @@ impl HoldedMcp {
             "total": stored.total.unwrap_or_else(|| "unknown".to_string()),
             "items_count": stored.items.len(),
             "warnings": warnings,
+        })
+        .to_string())
+    }
+
+    // -- Exchange Rate --
+
+    #[tool(
+        name = "get_exchange_rate",
+        description = "Get historical exchange rate for a specific date. Returns the rate to convert from the given currency to EUR, and the Holded currencyChange multiplier (EUR → original). Uses CurrencyLayer API with local file cache. Cached rates are returned instantly without an API call.",
+        vis = pub
+    )]
+    pub async fn get_exchange_rate(
+        &self,
+        #[tool(param)] params: crate::tools::composite::GetExchangeRateParams,
+    ) -> String {
+        match self.get_exchange_rate_impl(&params).await {
+            Ok(json) => json,
+            Err(e) => serde_json::json!({ "error": e }).to_string(),
+        }
+    }
+
+    async fn get_exchange_rate_impl(
+        &self,
+        params: &crate::tools::composite::GetExchangeRateParams,
+    ) -> Result<String, String> {
+        let exchange = self.exchange_client.as_ref().ok_or_else(|| {
+            "CURRENCYLAYER_API_KEY not set. Exchange rate lookups require API key configuration."
+                .to_string()
+        })?;
+
+        let date = IsoDate::parse(&params.date).map_err(|e| e.to_string())?;
+        let currency: crate::exchange::Currency = params
+            .currency
+            .to_uppercase()
+            .parse()
+            .map_err(|e: crate::exchange::ExchangeError| e.to_string())?;
+
+        let rate_to_eur = exchange
+            .get_rate(date, currency)
+            .await
+            .map_err(|e| format!("Failed to fetch exchange rate: {e}"))?;
+
+        let currency_change = exchange
+            .get_currency_change(date, currency)
+            .await
+            .map_err(|e| format!("Failed to compute currencyChange: {e}"))?;
+
+        Ok(serde_json::json!({
+            "date": params.date,
+            "currency": currency.as_str(),
+            "rate_to_eur": rate_to_eur.to_string(),
+            "currency_change": currency_change.to_string(),
+            "source": "currencylayer"
         })
         .to_string())
     }

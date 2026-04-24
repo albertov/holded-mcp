@@ -41,8 +41,31 @@ async fn main() {
         ),
     }
 
+    let exchange_client = std::env::var("CURRENCYLAYER_API_KEY")
+        .ok()
+        .filter(|k| !k.is_empty())
+        .map(|api_key| {
+            let cache_dir = std::env::current_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                .join("forex-prices");
+            if !cache_dir.exists() {
+                std::fs::create_dir_all(&cache_dir).ok();
+            }
+            let cache = holded_mcp::exchange::FileSystemForexCache::new(cache_dir);
+            tracing::info!("CurrencyLayer exchange rate client configured");
+            holded_mcp::exchange::ExchangeRateClient::new(
+                api_key,
+                Box::new(cache),
+            )
+        });
+    if exchange_client.is_none() {
+        tracing::warn!(
+            "CURRENCYLAYER_API_KEY not set — non-EUR invoice creation will be rejected"
+        );
+    }
+
     let client = HoldedClient::new(api_key);
-    let server = HoldedMcp::new(client);
+    let server = HoldedMcp::new(client, exchange_client);
     server.spawn_cleanup_task();
 
     tracing::info!("Starting holded-mcp server on stdio");

@@ -259,7 +259,7 @@ async fn test_cache() {
 #[tokio::test]
 async fn test_begin_invoice_upload() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let pdf_path = write_temp_pdf_file(&sample_renderable_pdf_bytes(1));
     let result = mcp
@@ -274,7 +274,7 @@ async fn test_begin_invoice_upload() {
 #[tokio::test]
 async fn test_begin_invoice_upload_multi_page_pdf() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let pdf_path = write_temp_pdf_file(&sample_renderable_pdf_bytes(2));
     let result = mcp
@@ -293,7 +293,7 @@ async fn test_begin_invoice_upload_multi_page_pdf() {
 async fn test_finish_invoice_existing_contact() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -396,7 +396,7 @@ async fn test_finish_invoice_existing_contact() {
 async fn test_finish_invoice_new_contact() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -499,7 +499,7 @@ async fn test_finish_invoice_new_contact() {
 async fn test_finish_invoice_sends_contact_fallbacks() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -608,7 +608,7 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
 async fn test_finish_invoice_partial_failure() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -711,7 +711,7 @@ async fn test_finish_invoice_partial_failure() {
 async fn test_finish_invoice_numbering_series() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -827,7 +827,7 @@ async fn test_finish_invoice_numbering_series() {
 #[tokio::test]
 async fn test_finish_invoice_rejects_sales_doc_type() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -867,7 +867,7 @@ async fn test_finish_invoice_rejects_sales_doc_type() {
 async fn test_find_or_create_supplier_existing() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     mount_search_contact_existing(
         &server,
@@ -906,7 +906,7 @@ async fn test_find_or_create_supplier_existing() {
 async fn test_find_or_create_supplier_new() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     mount_search_contact_new(&server, 2).await;
 
@@ -945,7 +945,7 @@ async fn test_find_or_create_supplier_new() {
 async fn test_find_or_create_supplier_returns_input_params_for_new() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     mount_search_contact_new(&server, 2).await;
 
@@ -992,7 +992,7 @@ async fn test_find_or_create_supplier_returns_input_params_for_new() {
 async fn test_find_or_create_supplier_name_fallback() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // Mount contacts: NIF won't match, but name will (with different accent)
     mount_search_contact_existing(
@@ -1042,7 +1042,7 @@ async fn test_find_or_create_supplier_name_fallback() {
 async fn test_send_document() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/invoice/doc123/send"))
@@ -1069,7 +1069,7 @@ async fn test_send_document() {
 async fn test_pay_document() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/purchase/doc123/pay"))
@@ -1102,7 +1102,7 @@ async fn test_pay_document() {
 #[tokio::test]
 async fn test_upload_session_expiry() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let result = mcp
         .begin_invoice_upload("nonexistent.pdf".to_string())
@@ -1120,7 +1120,7 @@ async fn test_upload_session_expiry() {
 async fn test_field_mappings() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1223,7 +1223,7 @@ async fn test_field_mappings() {
 #[tokio::test]
 async fn test_finish_invoice_rejects_creditnote() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1263,7 +1263,7 @@ async fn test_finish_invoice_rejects_creditnote() {
 async fn test_finish_invoice_invalid_numbering_series() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1342,7 +1342,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
 #[tokio::test]
 async fn test_send_email_purchase_error() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1382,7 +1382,7 @@ async fn test_send_email_purchase_error() {
 async fn test_finish_invoice_purchaserefund() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1484,7 +1484,7 @@ async fn test_finish_invoice_purchaserefund() {
 #[tokio::test]
 async fn test_finish_invoice_rejects_estimate() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1523,7 +1523,7 @@ async fn test_finish_invoice_rejects_estimate() {
 #[tokio::test]
 async fn test_finish_invoice_rejects_receiptnote() {
     let client = HoldedClient::new("test".to_string());
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1563,7 +1563,7 @@ async fn test_finish_invoice_rejects_receiptnote() {
 async fn test_session_survives_failed_finish() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1633,7 +1633,7 @@ async fn test_session_survives_failed_finish() {
 async fn test_empty_body_returns_clear_error() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/treasury"))
@@ -1661,7 +1661,7 @@ async fn test_empty_body_returns_clear_error() {
 async fn test_finish_invoice_comma_decimal_normalization() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1787,7 +1787,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
 async fn test_finish_invoice_verification_mismatch() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -1901,7 +1901,7 @@ async fn test_finish_invoice_verification_mismatch() {
 async fn test_finish_invoice_contact_created_true() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -2004,7 +2004,7 @@ async fn test_finish_invoice_contact_created_true() {
 async fn test_get_document_empty_shell_warning() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-empty"))
@@ -2051,7 +2051,7 @@ async fn test_get_document_empty_shell_warning() {
 async fn test_get_document_no_warning_for_valid() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-valid"))
@@ -2094,7 +2094,7 @@ async fn test_get_document_no_warning_for_valid() {
 async fn test_get_document_currency_warning() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-usd"))
@@ -2147,7 +2147,7 @@ async fn test_get_document_currency_warning() {
 async fn test_get_document_no_currency_warning_for_eur() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-eur"))
@@ -2182,7 +2182,7 @@ async fn test_get_document_no_currency_warning_for_eur() {
 async fn test_get_document_no_currency_warning_for_string_one() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // currencyChange as string "1.00" — must NOT trigger warning
     Mock::given(method("GET"))
@@ -2220,7 +2220,7 @@ async fn test_get_document_no_currency_warning_for_string_one() {
 async fn test_get_document_includes_attachments() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-att"))
@@ -2271,7 +2271,7 @@ async fn test_get_document_includes_attachments() {
 async fn test_get_document_no_attachments_when_empty() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-noatt"))
@@ -2316,7 +2316,7 @@ async fn test_get_document_no_attachments_when_empty() {
 async fn test_list_documents_currency_warning() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase"))
@@ -2361,7 +2361,7 @@ async fn test_list_documents_currency_warning() {
 async fn test_list_documents_has_more_at_40() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let docs: Vec<_> = (0..40)
         .map(|i| {
@@ -2412,7 +2412,7 @@ async fn test_list_documents_has_more_at_40() {
 async fn test_list_documents_no_has_more_under_40() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase"))
@@ -2464,7 +2464,7 @@ async fn test_list_documents_no_has_more_under_40() {
 async fn test_review_document_currency_warning() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // Mock document endpoint
     Mock::given(method("GET"))
@@ -2550,7 +2550,7 @@ async fn test_review_document_currency_warning() {
 async fn test_update_document_rejects_approved() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-approved"))
@@ -2599,7 +2599,7 @@ async fn test_update_document_rejects_approved() {
 async fn test_update_document_success() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // First GET: check approval status (draft)
     Mock::given(method("GET"))
@@ -2700,7 +2700,7 @@ async fn test_update_document_success() {
 async fn test_update_document_response_without_id() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // GET: check approval status (draft)
     Mock::given(method("GET"))
@@ -2756,7 +2756,7 @@ async fn test_update_document_response_without_id() {
 async fn test_pay_document_failure_status() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // API returns a non-success status (e.g., document is in draft)
     Mock::given(method("POST"))
@@ -2797,7 +2797,7 @@ async fn test_pay_document_failure_status() {
 async fn test_update_contact_success() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // Mock PUT /contacts/{id}
     Mock::given(method("PUT"))
@@ -2878,7 +2878,7 @@ async fn test_update_contact_success() {
 async fn test_update_contact_not_found() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // Mock PUT /contacts/{id} returning 404
     Mock::given(method("PUT"))
@@ -2918,7 +2918,7 @@ async fn test_update_contact_not_found() {
 async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -3022,7 +3022,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
 async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -3137,7 +3137,7 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
 async fn test_finish_invoice_expense_account_verification_mismatch() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
@@ -3244,7 +3244,7 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
 async fn test_update_document_sends_exp_account_id() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     // First GET: check approval status (draft)
     Mock::given(method("GET"))
@@ -3342,7 +3342,7 @@ async fn test_update_document_sends_exp_account_id() {
 async fn test_finish_invoice_discount_uses_correct_field_name() {
     let server = mock_server().await;
     let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client);
+    let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());

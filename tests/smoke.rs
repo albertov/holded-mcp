@@ -33,7 +33,7 @@ async fn test_server_reports_tools() {
     assert!(names.contains(&"send_document"));
     assert!(names.contains(&"pay_document"));
 
-    assert_eq!(tools.len(), 19, "Expected 19 tools, got: {:?}", names);
+    assert_eq!(tools.len(), 20, "Expected 20 tools, got: {:?}", names);
 
     for tool in &tools {
         let as_json = serde_json::to_value(tool).expect("tool should serialize to JSON");
@@ -132,7 +132,7 @@ async fn test_unknown_tool_returns_error() {
         .list_tools(rmcp::model::PaginatedRequestParam::default())
         .await
         .expect("server should still be alive after unknown tool error");
-    assert_eq!(tools.tools.len(), 19, "server should not crash after error");
+    assert_eq!(tools.tools.len(), 20, "server should not crash after error");
 
     running.cancel().await.ok();
 }

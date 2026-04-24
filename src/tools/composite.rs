@@ -131,3 +131,14 @@ pub struct FindOrCreateSupplierResult {
     pub code: String,
     pub is_new: bool,
 }
+
+// -- Exchange Rate --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GetExchangeRateParams {
+    /// ISO date (YYYY-MM-DD) for the historical rate
+    pub date: String,
+    /// Currency code (e.g. "USD", "GBP", "CHF")
+    pub currency: String,
+}

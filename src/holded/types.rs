@@ -294,6 +294,10 @@ pub struct NewDocument {
     pub num_serie_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+    /// Exchange rate override (Holded direction: EUR × currencyChange = original).
+    /// Only accepted on document creation, not update.
+    #[serde(rename = "currencyChange", skip_serializing_if = "Option::is_none")]
+    pub currency_change: Option<f64>,
     #[serde(rename = "applyContactDefaults")]
     pub apply_contact_defaults: bool,
 }
