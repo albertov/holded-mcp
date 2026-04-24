@@ -220,6 +220,8 @@ pub struct Document {
     pub contact_name: Option<String>,
     #[serde(default)]
     pub desc: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
