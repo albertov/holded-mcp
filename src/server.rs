@@ -688,7 +688,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "pay_document", description = "Register a payment for a document", vis = pub)]
+    #[tool(name = "pay_document", description = "Register a payment for a document. IMPORTANT: call list_treasuries first to get a valid treasury ID. Never guess treasury IDs — invalid IDs cause silent failures.", vis = pub)]
     pub async fn pay_document(&self, #[tool(param)] params: PayDocumentParams) -> String {
         match self.pay_document_impl(&params).await {
             Ok(s) => s,

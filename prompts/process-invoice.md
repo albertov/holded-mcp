@@ -45,7 +45,8 @@ finish_invoice_upload({
     }
   ],
   "expenses_account": "Services",
-  "currency": "eur"
+  "currency": "eur",
+  "total": "121.00"
 })
 ```
 
@@ -61,6 +62,7 @@ finish_invoice_upload({
 - `items[].vat_percent`: VAT percentage (e.g., "21")
 - `items[].retention_percent`: Retention/IRPF percentage (e.g., "15")
 - `items[].discount`: Discount percentage (e.g., "10")
+- `total`: Invoice face value total (e.g., "121.00") — pass the total shown on the invoice
 
 ## Decimal Format
 
