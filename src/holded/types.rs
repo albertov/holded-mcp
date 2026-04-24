@@ -499,12 +499,42 @@ mod tests {
         assert_eq!(payment.amount, "41.86");
     }
 
-    /// Treasury balance can come back as a number.
+    /// Treasury: real API shape (id not _id, balance as number, accountNumber as number)
     #[test]
-    fn treasury_deserializes_numeric_balance() {
-        let json = r#"{"_id": "t1", "name": "Caja", "type": "cash", "balance": 1234.56}"#;
-        let treasury: Treasury =
-            serde_json::from_str(json).expect("numeric balance should deserialize to string");
-        assert_eq!(treasury.balance, "1234.56");
+    fn treasury_deserializes_real_api_shape() {
+        let json = r#"{
+            "id": "t1",
+            "name": "Caja",
+            "type": "cash",
+            "balance": 1234.56,
+            "accountNumber": 572,
+            "iban": "ES12345",
+            "swift": null
+        }"#;
+        let t: Treasury =
+            serde_json::from_str(json).expect("should match real API shape");
+        assert_eq!(t.id, "t1");
+        assert_eq!(t.name, "Caja");
+        assert_eq!(t.treasury_type, "cash");
+        assert_eq!(t.balance, "1234.56");
+        assert_eq!(t.account_number.as_deref(), Some("572"));
+        assert_eq!(t.iban.as_deref(), Some("ES12345"));
+        assert_eq!(t.swift, None);
+    }
+
+    /// ExpensesAccount: real API shape (id not _id, accountNum as number, no desc)
+    #[test]
+    fn expenses_account_deserializes_real_api_shape() {
+        let json = r##"{
+            "id": "ea1",
+            "name": "Arrendamientos y cánones",
+            "color": "#ff0000",
+            "accountNum": 621
+        }"##;
+        let a: ExpensesAccount =
+            serde_json::from_str(json).expect("should match real API shape");
+        assert_eq!(a.id, "ea1");
+        assert_eq!(a.name, "Arrendamientos y cánones");
+        assert_eq!(a.account_number, 621);
     }
 }
