@@ -46,6 +46,9 @@ chrono = { version = "0.4", features = ["serde"] }
 # Unicode normalization (for accent-insensitive contact search)
 unicode-normalization = "0.1"
 
+# Async trait (for dyn dispatch of ForexCache)
+async-trait = "0.1"
+
 # Error handling
 thiserror = "2"
 chrono-tz = "0.10"
@@ -65,6 +68,7 @@ perf = "warn"
 
 [dev-dependencies]
 proptest = "1"
+tempfile = "3"
 wiremock = "0.6"
 tokio-test = "0.4"
 rmcp = { version = "0.1", features = ["client", "transport-child-process"] }
