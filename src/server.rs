@@ -325,11 +325,7 @@ impl HoldedMcp {
             .as_ref()
             .and_then(|d| IsoDate::parse(d).ok().map(|d| d.to_timestamp()));
 
-        let invoice_num = if is_purchase_side(&params.doc_type) {
-            params.supplier_invoice_num.clone()
-        } else {
-            None
-        };
+        let invoice_num = Some(params.supplier_invoice_num.clone());
 
         let new_doc = NewDocument {
             contact_id: contact_id.clone(),
@@ -407,7 +403,7 @@ impl HoldedMcp {
         Ok(serde_json::json!({
             "doc_id": doc.id,
             "invoice_num": doc.invoice_num.unwrap_or_default(),
-            "supplier_invoice_num": if is_purchase_side(&params.doc_type) { params.supplier_invoice_num.clone() } else { None::<String> },
+            "supplier_invoice_num": params.supplier_invoice_num.clone(),
             "contact_id": contact_id,
             "contact_created": false,
             "total": params.total.clone().unwrap_or_else(|| "unknown".to_string()),
@@ -861,6 +857,14 @@ async fn resolve_line_items(
 }
 
 fn resolve_tax_key(taxes: &[Tax], scope: &str, group: &str, percent: &str) -> Option<String> {
+    // Direct tax key passthrough: if the value matches an existing key, use it as-is.
+    // This handles composite keys like "p_iva_invsuj" (reverse charge) that have no
+    // numeric amount and can't be resolved by percentage.
+    if let Some(t) = taxes.iter().find(|t| t.key.as_deref() == Some(percent)) {
+        return t.key.clone();
+    }
+
+    // Otherwise, resolve by percentage within the given scope and group.
     let target: rust_decimal::Decimal = percent.parse().ok()?;
     taxes
         .iter()
@@ -1050,6 +1054,73 @@ mod tests {
             tax_type: Some("percent".to_string()),
         }];
         assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21"), None);
+    }
+
+    // Direct tax key passthrough (for composite keys like ISP reverse charge)
+    #[test]
+    fn test_tax_key_direct_passthrough() {
+        let taxes = vec![
+            Tax {
+                key: Some("p_iva_invsuj".to_string()),
+                name: Some("Inv. Suj. Pasivo".to_string()),
+                amount: None,
+                scope: Some("purchases".to_string()),
+                group: Some("iva".to_string()),
+                tax_type: Some("group".to_string()),
+            },
+            Tax {
+                key: Some("p_iva_21".to_string()),
+                name: Some("IVA 21%".to_string()),
+                amount: Some("21".to_string()),
+                scope: Some("purchases".to_string()),
+                group: Some("iva".to_string()),
+                tax_type: Some("percent".to_string()),
+            },
+        ];
+        // Direct key should resolve even though it has no amount
+        assert_eq!(
+            resolve_tax_key(&taxes, "purchases", "iva", "p_iva_invsuj"),
+            Some("p_iva_invsuj".to_string())
+        );
+        // Percentage resolution still works
+        assert_eq!(
+            resolve_tax_key(&taxes, "purchases", "iva", "21"),
+            Some("p_iva_21".to_string())
+        );
+    }
+
+    #[test]
+    fn test_tax_key_direct_passthrough_wrong_scope_still_works() {
+        // Direct key passthrough doesn't filter by scope — the agent is explicit
+        let taxes = vec![Tax {
+            key: Some("p_iva_invsuj".to_string()),
+            name: Some("Inv. Suj. Pasivo".to_string()),
+            amount: None,
+            scope: Some("purchases".to_string()),
+            group: Some("iva".to_string()),
+            tax_type: Some("group".to_string()),
+        }];
+        assert_eq!(
+            resolve_tax_key(&taxes, "sales", "iva", "p_iva_invsuj"),
+            Some("p_iva_invsuj".to_string())
+        );
+    }
+
+    #[test]
+    fn test_tax_key_direct_passthrough_unknown_key() {
+        let taxes = vec![Tax {
+            key: Some("p_iva_21".to_string()),
+            name: Some("IVA 21%".to_string()),
+            amount: Some("21".to_string()),
+            scope: Some("purchases".to_string()),
+            group: Some("iva".to_string()),
+            tax_type: Some("percent".to_string()),
+        }];
+        // Unknown key that doesn't parse as decimal → None
+        assert_eq!(
+            resolve_tax_key(&taxes, "purchases", "iva", "p_iva_nonexistent"),
+            None
+        );
     }
 
     // 14.7: Expense account matching tests

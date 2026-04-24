@@ -28,8 +28,9 @@ pub struct FinishInvoiceParams {
     pub contact_province: Option<String>,
     #[serde(default)]
     pub contact_country: Option<String>,
-    #[serde(default)]
-    pub supplier_invoice_num: Option<String>,
+    /// The supplier's original invoice number as printed on the invoice. Every
+    /// real invoice has a number — this field is mandatory.
+    pub supplier_invoice_num: String,
     pub date: String,
     #[serde(default)]
     pub due_date: Option<String>,
@@ -69,8 +70,7 @@ pub struct LineItem {
 pub struct FinishInvoiceResult {
     pub doc_id: String,
     pub invoice_num: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub supplier_invoice_num: Option<String>,
+    pub supplier_invoice_num: String,
     pub contact_id: String,
     pub contact_created: bool,
     pub total: String,
