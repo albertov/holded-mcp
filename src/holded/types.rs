@@ -1,4 +1,89 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+// -- Serde helpers for Holded's inconsistent API --
+
+/// Deserialize a value that may be a JSON string or number into a `String`.
+///
+/// The Holded API inconsistently returns amount/money fields as either strings
+/// (`"41.85"`) or numbers (`41.849999999999994`). This helper accepts both.
+fn string_or_number<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    use serde::de;
+
+    struct StringOrNumberVisitor;
+
+    impl<'de> de::Visitor<'de> for StringOrNumberVisitor {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a string or number")
+        }
+
+        fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(v.to_owned())
+        }
+
+        fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(v.to_string())
+        }
+    }
+
+    deserializer.deserialize_any(StringOrNumberVisitor)
+}
+
+/// Like `string_or_number` but for `Option<String>` — also accepts null.
+fn option_string_or_number<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    use serde::de;
+
+    struct OptionStringOrNumberVisitor;
+
+    impl<'de> de::Visitor<'de> for OptionStringOrNumberVisitor {
+        type Value = Option<String>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a string, number, or null")
+        }
+
+        fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(Some(v.to_owned()))
+        }
+
+        fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+
+        fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+
+        fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+    }
+
+    deserializer.deserialize_any(OptionStringOrNumberVisitor)
+}
 
 // -- Contact --
 
@@ -57,6 +142,7 @@ pub struct NewContact {
 pub struct Tax {
     pub key: Option<String>,
     pub name: Option<String>,
+    #[serde(default, deserialize_with = "option_string_or_number")]
     pub amount: Option<String>,
     pub scope: Option<String>,
     pub group: Option<String>,
@@ -104,6 +190,7 @@ pub struct Document {
     pub due_date: Option<i64>,
     #[serde(rename = "numSerieId")]
     pub num_serie_id: Option<String>,
+    #[serde(default, deserialize_with = "option_string_or_number")]
     pub total: Option<String>,
     pub state: Option<i64>,
     pub items: Vec<DocumentItem>,
@@ -113,13 +200,18 @@ pub struct Document {
 #[serde(default, rename_all = "camelCase")]
 pub struct DocumentItem {
     pub name: String,
-    #[serde(rename = "subtotal")]
+    #[serde(rename = "subtotal", deserialize_with = "string_or_number")]
     pub unit_price: String,
+    #[serde(deserialize_with = "string_or_number")]
     pub qty: String,
     pub taxes: Option<Vec<String>>,
     #[serde(rename = "accountingAccountId")]
     pub accounting_account_id: Option<String>,
-    #[serde(rename = "discountPercent")]
+    #[serde(
+        rename = "discountPercent",
+        default,
+        deserialize_with = "option_string_or_number"
+    )]
     pub discount_percent: Option<String>,
 }
 
@@ -211,6 +303,7 @@ pub struct Treasury {
     pub name: String,
     #[serde(rename = "type")]
     pub treasury_type: String,
+    #[serde(deserialize_with = "string_or_number")]
     pub balance: String,
     #[serde(rename = "accountNumber")]
     pub account_number: Option<String>,
@@ -231,7 +324,7 @@ pub struct Payment {
     #[serde(rename = "documentId")]
     pub document_id: String,
     pub date: i64,
-    #[serde(rename = "amount")]
+    #[serde(rename = "amount", deserialize_with = "string_or_number")]
     pub amount: String,
 }
 
