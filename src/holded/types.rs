@@ -2,6 +2,19 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 // -- Serde helpers for Holded's inconsistent API --
 
+/// Convert an f64 to a clean decimal string, rounding to 2 decimal places.
+///
+/// The Holded API returns monetary amounts as JSON numbers which suffer from
+/// IEEE 754 floating-point errors (e.g., `41.849999999999994` for `41.85`).
+/// Using `rust_decimal` to round to 2dp produces clean monetary strings.
+fn f64_to_decimal_string(v: f64) -> String {
+    use rust_decimal::prelude::*;
+    match Decimal::from_f64_retain(v) {
+        Some(d) => d.round_dp(2).normalize().to_string(),
+        None => v.to_string(), // fallback for NaN/Inf
+    }
+}
+
 /// Deserialize a value that may be a JSON string or number into a `String`.
 ///
 /// The Holded API inconsistently returns amount/money fields as either strings
@@ -26,7 +39,7 @@ where
         }
 
         fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
-            Ok(v.to_string())
+            Ok(f64_to_decimal_string(v))
         }
 
         fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
@@ -70,7 +83,7 @@ where
         }
 
         fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
-            Ok(Some(v.to_string()))
+            Ok(Some(f64_to_decimal_string(v)))
         }
 
         fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
@@ -501,10 +514,10 @@ mod tests {
         assert_eq!(doc.contact_id, "c1");
     }
 
-    /// Bug 2: Holded API returns numeric total (41.849999999999994) where
-    /// our type expects a string. Deserialization must accept both.
+    /// Bug 4: Holded API returns numeric total with floating-point error.
+    /// Deserialization should round to 2dp for clean monetary values.
     #[test]
-    fn document_deserializes_numeric_total() {
+    fn document_deserializes_numeric_total_with_precision() {
         let json = r#"{
             "id": "doc001",
             "docNumber": "P-100",
@@ -515,7 +528,7 @@ mod tests {
         }"#;
         let doc: Document =
             serde_json::from_str(json).expect("numeric total should deserialize to string");
-        assert_eq!(doc.total.as_deref(), Some("41.849999999999994"));
+        assert_eq!(doc.total.as_deref(), Some("41.85"));
     }
 
     /// String totals must still work.
