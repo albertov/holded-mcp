@@ -404,16 +404,13 @@ impl HoldedMcp {
             None
         };
 
-        // Compute total
-        let total = compute_total(&params.items);
-
         Ok(serde_json::json!({
             "doc_id": doc.id,
             "invoice_num": doc.invoice_num.unwrap_or_default(),
             "supplier_invoice_num": if is_purchase_side(&params.doc_type) { params.supplier_invoice_num.clone() } else { None::<String> },
             "contact_id": contact_id,
             "contact_created": false,
-            "total": total,
+            "total": params.total.clone().unwrap_or_else(|| "unknown".to_string()),
             "email_sent": email_sent,
             "warnings": warnings,
         }).to_string())
@@ -950,149 +947,10 @@ async fn resolve_numbering_series(
     ))
 }
 
-fn compute_total(items: &[crate::tools::composite::LineItem]) -> String {
-    let mut total = rust_decimal::Decimal::ZERO;
-
-    for item in items {
-        let units: rust_decimal::Decimal = match item.units.parse() {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        let unit_price: rust_decimal::Decimal = match item.unit_price.parse() {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-
-        let base = unit_price * units;
-        let discounted = if let Some(ref disc) = item.discount {
-            if let Ok(d) = disc.parse::<rust_decimal::Decimal>() {
-                base * (rust_decimal::Decimal::ONE - d / rust_decimal::Decimal::from(100u32))
-            } else {
-                base
-            }
-        } else {
-            base
-        };
-
-        let with_vat = if let Some(ref vat) = item.vat_percent {
-            if let Ok(v) = vat.parse::<rust_decimal::Decimal>() {
-                discounted * (rust_decimal::Decimal::ONE + v / rust_decimal::Decimal::from(100u32))
-            } else {
-                discounted
-            }
-        } else {
-            discounted
-        };
-
-        let with_retention = if let Some(ref ret) = item.retention_percent {
-            if let Ok(r) = ret.parse::<rust_decimal::Decimal>() {
-                with_vat - discounted * (r / rust_decimal::Decimal::from(100u32))
-            } else {
-                with_vat
-            }
-        } else {
-            with_vat
-        };
-
-        total += with_retention;
-    }
-
-    format_decimal(total)
-}
-
-fn format_decimal(val: rust_decimal::Decimal) -> String {
-    let s = val.to_string();
-    if s.find('.').is_some() {
-        let trimmed = s.trim_end_matches('0');
-        trimmed.trim_end_matches('.').to_string()
-    } else {
-        s
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use rust_decimal::Decimal;
-
-    // 14.5: Total computation tests
-    #[test]
-    fn test_total_simple() {
-        let items = vec![crate::tools::composite::LineItem {
-            description: "Test".to_string(),
-            units: "1".to_string(),
-            unit_price: "100".to_string(),
-            vat_percent: None,
-            retention_percent: None,
-            discount: None,
-        }];
-        assert_eq!(compute_total(&items), "100");
-    }
-
-    #[test]
-    fn test_total_with_vat() {
-        let items = vec![crate::tools::composite::LineItem {
-            description: "Test".to_string(),
-            units: "1".to_string(),
-            unit_price: "100".to_string(),
-            vat_percent: Some("21".to_string()),
-            retention_percent: None,
-            discount: None,
-        }];
-        assert_eq!(compute_total(&items), "121");
-    }
-
-    #[test]
-    fn test_total_with_discount() {
-        let items = vec![crate::tools::composite::LineItem {
-            description: "Test".to_string(),
-            units: "1".to_string(),
-            unit_price: "100".to_string(),
-            vat_percent: Some("21".to_string()),
-            retention_percent: None,
-            discount: Some("10".to_string()),
-        }];
-        // base = 100, discounted = 90, with_vat = 108.9
-        assert_eq!(compute_total(&items), "108.9");
-    }
-
-    #[test]
-    fn test_total_with_retention() {
-        let items = vec![crate::tools::composite::LineItem {
-            description: "Test".to_string(),
-            units: "1".to_string(),
-            unit_price: "100".to_string(),
-            vat_percent: Some("21".to_string()),
-            retention_percent: Some("15".to_string()),
-            discount: None,
-        }];
-        // base = 100, with_vat = 121, with_retention = 121 - 100*(15/100) = 106
-        assert_eq!(compute_total(&items), "106");
-    }
-
-    #[test]
-    fn test_total_multiple_items() {
-        let items = vec![
-            crate::tools::composite::LineItem {
-                description: "Item1".to_string(),
-                units: "2".to_string(),
-                unit_price: "50".to_string(),
-                vat_percent: Some("21".to_string()),
-                retention_percent: None,
-                discount: None,
-            },
-            crate::tools::composite::LineItem {
-                description: "Item2".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                vat_percent: Some("21".to_string()),
-                retention_percent: None,
-                discount: None,
-            },
-        ];
-        // Item1: 100 * 1.21 = 121, Item2: 100 * 1.21 = 121, total = 242
-        assert_eq!(compute_total(&items), "242");
-    }
 
     // 14.6: Tax key resolution tests
     #[test]
@@ -1259,16 +1117,6 @@ mod tests {
     #[test]
     fn test_money_parse_rejects_spaces() {
         assert!("123 45".parse::<Decimal>().is_err());
-    }
-
-    // Format decimal tests
-    #[test]
-    fn test_format_decimal_strips_trailing_zeros() {
-        assert_eq!(format_decimal(Decimal::from(100)), "100");
-        assert_eq!(
-            format_decimal(Decimal::from(100) + Decimal::from(1) / Decimal::from(100)),
-            "100.01"
-        );
     }
 
     // Purchase side tests

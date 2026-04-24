@@ -369,6 +369,7 @@ async fn test_finish_invoice_existing_contact() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -456,6 +457,7 @@ async fn test_finish_invoice_new_contact() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -546,6 +548,7 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -636,6 +639,7 @@ async fn test_finish_invoice_partial_failure() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -739,6 +743,7 @@ async fn test_finish_invoice_numbering_series() {
             numbering_series: Some("Factura Compra".to_string()),
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 }
@@ -772,6 +777,7 @@ async fn test_finish_invoice_rejects_sales_doc_type() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -1117,6 +1123,7 @@ async fn test_field_mappings() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 }
@@ -1150,6 +1157,7 @@ async fn test_finish_invoice_rejects_creditnote() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -1232,6 +1240,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
             numbering_series: Some("Nonexistent Series".to_string()),
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -1267,6 +1276,7 @@ async fn test_send_email_purchase_error() {
             numbering_series: None,
             currency: None,
             send_email: Some("test@example.com".to_string()),
+            total: None,
         })
         .await;
 
@@ -1357,6 +1367,7 @@ async fn test_finish_invoice_purchaserefund() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 }
@@ -1390,6 +1401,7 @@ async fn test_finish_invoice_rejects_estimate() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -1428,6 +1440,7 @@ async fn test_finish_invoice_rejects_receiptnote() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 
@@ -1488,6 +1501,7 @@ async fn test_session_survives_failed_finish() {
             numbering_series: None,
             currency: None,
             send_email: None,
+            total: None,
         })
         .await;
 

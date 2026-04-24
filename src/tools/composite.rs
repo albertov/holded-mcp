@@ -44,6 +44,10 @@ pub struct FinishInvoiceParams {
     pub currency: Option<String>,
     #[serde(default)]
     pub send_email: Option<String>,
+    /// Invoice face value total. Pass the total shown on the invoice
+    /// rather than computing it — avoids rounding discrepancies.
+    #[serde(default)]
+    pub total: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
