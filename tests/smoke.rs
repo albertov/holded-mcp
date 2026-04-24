@@ -577,6 +577,11 @@ async fn test_review_loop_non_interactive_mode() {
             text.contains("not an error"),
             "Discrepancy should be framed as expected output"
         );
+        // Report template should include Holded link
+        assert!(
+            text.contains("https://app.holded.com/expenses#open:purchase-"),
+            "Report template should include Holded deep link"
+        );
         // Must not contain interactive-only content
         assert!(
             !text.contains("Shall I apply these fixes"),
