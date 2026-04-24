@@ -2716,7 +2716,6 @@ async fn test_update_document_rejects_approved() {
             date: None,
             notes: None,
             expenses_account: None,
-            currency: None,
         })
         .await;
 
@@ -2811,7 +2810,6 @@ async fn test_update_document_success() {
             date: None,
             notes: None,
             expenses_account: None,
-            currency: None,
         })
         .await;
 
@@ -2871,7 +2869,6 @@ async fn test_update_document_response_without_id() {
             date: Some("2024-05-21".to_string()),
             notes: None,
             expenses_account: None,
-            currency: None,
         })
         .await;
 
@@ -3459,7 +3456,6 @@ async fn test_update_document_sends_exp_account_id() {
             date: None,
             notes: None,
             expenses_account: Some("Software".to_string()),
-            currency: None,
         })
         .await;
 
@@ -3570,5 +3566,677 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
     assert!(
         result.contains("doc-disc"),
         "should succeed with discount field: {result}"
+    );
+}
+
+// -- delete_document tests --
+
+#[tokio::test]
+async fn test_delete_document_success() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+
+    Mock::given(method("DELETE"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-to-delete"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Successfully deleted",
+            "id": "doc-to-delete"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = client
+        .delete_document("purchase", "doc-to-delete")
+        .await
+        .expect("delete_document should succeed");
+
+    assert_eq!(result.status, 1);
+    assert_eq!(result.info, "Successfully deleted");
+    assert_eq!(result.id, "doc-to-delete");
+}
+
+// -- begin_recreate tests --
+
+#[tokio::test]
+async fn test_begin_recreate_draft_document() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Mock GET document (draft, status 0)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-recreate"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-recreate",
+            "docNumber": "F-0019",
+            "contact": "contact-123",
+            "contactName": "Test Supplier",
+            "date": 1729468800,
+            "products": [{
+                "name": "Tax preparation",
+                "price": 2575.0,
+                "units": 1,
+                "taxes": ["p_iva_0"],
+                "account": "ea-1"
+            }],
+            "total": "2575.00",
+            "subtotal": "2575.00",
+            "status": 0,
+            "currency": "eur",
+            "currencyChange": "1",
+            "desc": "45181"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Mock GET PDF — returns base64-encoded renderable PDF
+    let pdf_bytes = sample_renderable_pdf_bytes(2);
+    let pdf_base64 = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        &pdf_bytes,
+    );
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-recreate/pdf"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "data": pdf_base64,
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .begin_recreate(holded_mcp::tools::composite::BeginRecreateParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-recreate".to_string(),
+        })
+        .await
+        .expect("begin_recreate should succeed for draft document");
+
+    // Verify result structure
+    assert_eq!(result.is_error, Some(false), "should succeed");
+
+    let metadata_text = result
+        .content
+        .first()
+        .and_then(|c| c.as_text())
+        .expect("first content block should be JSON text");
+
+    let metadata: serde_json::Value =
+        serde_json::from_str(&metadata_text.text).expect("metadata should be valid JSON");
+
+    // Verify UUID present
+    assert!(
+        metadata.get("uuid").and_then(|v| v.as_str()).is_some(),
+        "should include uuid"
+    );
+
+    // Verify page count
+    assert_eq!(
+        metadata.get("pages").and_then(|v| v.as_u64()),
+        Some(2),
+        "should have 2 pages"
+    );
+
+    // Verify old_document is NOT included (agent should extract from PDF images only)
+    assert!(
+        metadata.get("old_document").is_none(),
+        "should NOT include old_document metadata"
+    );
+
+    // Verify image blocks
+    assert_eq!(
+        result.content.len(),
+        3,
+        "should have 1 text + 2 image blocks"
+    );
+    for content in result.content.iter().skip(1) {
+        let image = content.as_image().expect("should be image block");
+        assert_eq!(image.mime_type, "image/png");
+    }
+
+    // Verify session was stored
+    let uuid_str = metadata["uuid"].as_str().unwrap();
+    let uuid = uuid::Uuid::parse_str(uuid_str).unwrap();
+    assert!(
+        mcp.has_pending_recreate(&uuid),
+        "should store recreate session"
+    );
+}
+
+#[tokio::test]
+async fn test_begin_recreate_approved_document_rejected() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Mock GET document with status 1 (approved)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-approved"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-approved",
+            "docNumber": "F-0020",
+            "contact": "contact-123",
+            "date": 1729468800,
+            "products": [],
+            "status": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .begin_recreate(holded_mcp::tools::composite::BeginRecreateParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-approved".to_string(),
+        })
+        .await;
+
+    assert!(result.is_err(), "should reject approved document");
+    let err = result.unwrap_err().to_string();
+    assert!(
+        err.contains("approved") || err.contains("status"),
+        "error should mention draft-only: {err}"
+    );
+}
+
+// -- finish_recreate tests --
+
+fn sample_old_document() -> holded_mcp::holded::types::Document {
+    serde_json::from_value(json!({
+        "id": "old-doc-id",
+        "docNumber": "F-0019",
+        "contact": "contact-old",
+        "contactName": "Old Supplier",
+        "date": 1729468800,
+        "products": [{
+            "name": "Tax preparation",
+            "price": 2575.0,
+            "units": 1,
+            "taxes": ["p_iva_0"],
+        }],
+        "total": "2575.00",
+        "subtotal": "2575.00",
+        "status": 0,
+        "currency": "eur",
+        "currencyChange": "1",
+        "desc": "45181"
+    }))
+    .unwrap()
+}
+
+fn sample_pending_recreate(uuid: uuid::Uuid) -> holded_mcp::tools::composite::PendingRecreate {
+    holded_mcp::tools::composite::PendingRecreate {
+        id: uuid,
+        doc_type: "purchase".to_string(),
+        document_id: "old-doc-id".to_string(),
+        pdf_bytes: sample_pdf_bytes(),
+        filename: "recreate-old-doc-id.pdf".to_string(),
+        old_document: sample_old_document(),
+        created_at: std::time::Instant::now(),
+    }
+}
+
+fn sample_finish_recreate_params(
+    uuid: uuid::Uuid,
+) -> holded_mcp::tools::composite::FinishRecreateParams {
+    holded_mcp::tools::composite::FinishRecreateParams {
+        uuid: uuid.to_string(),
+        doc_type: "purchase".to_string(),
+        contact_name: "Correct Supplier".to_string(),
+        contact_nif: Some("ES12345678".to_string()),
+        contact_address: None,
+        contact_city: None,
+        contact_postal_code: None,
+        contact_province: None,
+        contact_country: None,
+        supplier_invoice_num: Some("INV-001".to_string()),
+        date: "2024-10-21".to_string(),
+        due_date: None,
+        notes: None,
+        items: vec![holded_mcp::tools::composite::LineItem {
+            description: "Tax preparation".to_string(),
+            units: "1".to_string(),
+            unit_price: "2575".to_string(),
+            vat_percent: None,
+            retention_percent: None,
+            discount: None,
+        }],
+        expenses_account: None,
+        numbering_series: None,
+        currency: None,
+        total: None,
+    }
+}
+
+/// Mount standard mocks for the finish_recreate pipeline:
+/// contacts search, taxes, document creation, verification read-back, PDF attach
+async fn mount_finish_recreate_success_mocks(server: &MockServer) {
+    // Contact search — existing contact found
+    mount_search_contact_existing(
+        server,
+        json!([{
+            "id": "contact123",
+            "name": "Correct Supplier",
+            "code": "ES12345678",
+            "type": "supplier"
+        }]),
+        1,
+    )
+    .await;
+
+    // Taxes
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(server)
+        .await;
+
+    // Create document
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "new-doc-id",
+            "invoiceNum": "F-0042",
+            "status": 1
+        })))
+        .expect(1)
+        .mount(server)
+        .await;
+
+    // Verification GET
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/new-doc-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "new-doc-id",
+            "docNumber": "F-0042",
+            "contact": "contact123",
+            "date": 1729468800,
+            "total": "2575.00",
+            "products": [{"name": "Tax preparation", "price": 2575.0, "units": 1}]
+        })))
+        .expect(1)
+        .mount(server)
+        .await;
+
+    // PDF attach
+    Mock::given(method("POST"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/new-doc-id/attach",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+// 6.4: Full recreate flow — create + attach + verify + delete old
+#[tokio::test]
+async fn test_finish_recreate_full_flow() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
+
+    mount_finish_recreate_success_mocks(&server).await;
+
+    // Delete old document
+    Mock::given(method("DELETE"))
+        .and(path("/api/invoicing/v1/documents/purchase/old-doc-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Successfully deleted",
+            "id": "old-doc-id"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .finish_recreate(sample_finish_recreate_params(uuid))
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["doc_id"], "new-doc-id");
+    assert_eq!(parsed["invoice_num"], "F-0042");
+    assert_eq!(parsed["contact_id"], "contact123");
+    assert_eq!(parsed["old_document_id"], "old-doc-id");
+    assert_eq!(parsed["old_document_deleted"], true);
+    assert!(
+        !result.contains("error"),
+        "should not contain error: {result}"
+    );
+}
+
+// 6.5: Creation fails → old document NOT deleted
+#[tokio::test]
+async fn test_finish_recreate_creation_fails_old_not_deleted() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
+
+    // Contact search
+    mount_search_contact_existing(
+        &server,
+        json!([{
+            "id": "contact123",
+            "name": "Correct Supplier",
+            "code": "ES12345678",
+            "type": "supplier"
+        }]),
+        1,
+    )
+    .await;
+
+    // Taxes
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Create document — FAILS
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "error": "Internal server error"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // DELETE should NOT be called — no mock for it (wiremock will fail if called)
+
+    let result = mcp
+        .finish_recreate(sample_finish_recreate_params(uuid))
+        .await;
+
+    assert!(
+        result.contains("error"),
+        "should return error: {result}"
+    );
+    assert!(
+        result.contains("Failed to create document"),
+        "error should mention creation failure: {result}"
+    );
+}
+
+// 6.6: Verification fails → old document NOT deleted, error includes new doc ID
+#[tokio::test]
+async fn test_finish_recreate_verification_fails_old_not_deleted() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
+
+    // Contact search
+    mount_search_contact_existing(
+        &server,
+        json!([{
+            "id": "contact123",
+            "name": "Correct Supplier",
+            "code": "ES12345678",
+            "type": "supplier"
+        }]),
+        1,
+    )
+    .await;
+
+    // Taxes
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Create succeeds
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "new-doc-id",
+            "invoiceNum": "F-0042",
+            "status": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verification GET — returns EMPTY items (verification failure)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/new-doc-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "new-doc-id",
+            "docNumber": "F-0042",
+            "contact": "contact123",
+            "date": 1729468800,
+            "total": "0",
+            "products": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // DELETE should NOT be called
+
+    let result = mcp
+        .finish_recreate(sample_finish_recreate_params(uuid))
+        .await;
+
+    assert!(
+        result.contains("error"),
+        "should return error: {result}"
+    );
+    assert!(
+        result.contains("VERIFICATION FAILED"),
+        "error should mention verification: {result}"
+    );
+    assert!(
+        result.contains("new-doc-id"),
+        "error should include new doc ID: {result}"
+    );
+}
+
+// 6.7: Delete fails after successful creation → old_document_deleted: false + warning
+#[tokio::test]
+async fn test_finish_recreate_delete_fails_returns_success_with_warning() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
+
+    mount_finish_recreate_success_mocks(&server).await;
+
+    // Delete FAILS
+    Mock::given(method("DELETE"))
+        .and(path("/api/invoicing/v1/documents/purchase/old-doc-id"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "error": "Server error"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .finish_recreate(sample_finish_recreate_params(uuid))
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    // Overall result is success (new doc created)
+    assert_eq!(parsed["doc_id"], "new-doc-id");
+    assert_eq!(parsed["old_document_id"], "old-doc-id");
+    assert_eq!(parsed["old_document_deleted"], false);
+    // Warning about failed deletion
+    let warnings = parsed["warnings"].as_array().unwrap();
+    assert!(
+        warnings.iter().any(|w| w.as_str().unwrap().contains("failed to delete")),
+        "should have warning about delete failure: {:?}",
+        warnings
+    );
+}
+
+// 6.8: doc_type mismatch between begin and finish → error
+#[tokio::test]
+async fn test_finish_recreate_doc_type_mismatch() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let uuid = uuid::Uuid::new_v4();
+    // Session was created with "purchase"
+    mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
+
+    // But finish_recreate uses "purchaserefund"
+    let mut params = sample_finish_recreate_params(uuid);
+    params.doc_type = "purchaserefund".to_string();
+
+    let result = mcp.finish_recreate(params).await;
+
+    assert!(
+        result.contains("error"),
+        "should return error: {result}"
+    );
+    assert!(
+        result.contains("doc_type mismatch"),
+        "error should mention mismatch: {result}"
+    );
+}
+
+// Bug fix: currency-converted totals should tolerate Holded's truncated currencyChange.
+// Holded truncates currencyChange to ~2 decimal places (e.g., 1.0816... → "1.08"),
+// causing round-trip conversion drift proportional to the total. A $2575 USD invoice
+// stored as €2380.59 with currencyChange "1.08" reconverts to $2571.04 — a $3.96 gap
+// that the old fixed 0.5 tolerance rejected. The new 0.5% tolerance (= $12.88) accepts it.
+#[tokio::test]
+async fn test_finish_recreate_currency_tolerance_accepts_holded_rounding() {
+    use holded_mcp::exchange::{Currency, ExchangeRateClient, ForexCache, Quotes};
+    use holded_mcp::date::IsoDate;
+    use holded_mcp::exchange::ExchangeError;
+
+    // In-memory cache pre-loaded with the USD→EUR rate for 2024-10-21
+    struct PreloadedCache;
+
+    #[async_trait::async_trait]
+    impl ForexCache for PreloadedCache {
+        async fn get(&self, _date: IsoDate) -> Result<Option<Quotes>, ExchangeError> {
+            let mut q = Quotes::new();
+            // 1 USD = 0.924503 EUR
+            q.insert(Currency::EUR, 0.924503);
+            Ok(Some(q))
+        }
+        async fn put(&self, _date: IsoDate, _quotes: &Quotes) -> Result<(), ExchangeError> {
+            Ok(())
+        }
+    }
+
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let exchange = ExchangeRateClient::new("fake-key".to_string(), Box::new(PreloadedCache));
+    let mcp = HoldedMcp::new(client, Some(exchange));
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
+
+    // Contact search
+    mount_search_contact_existing(
+        &server,
+        json!([{
+            "id": "contact123",
+            "name": "Correct Supplier",
+            "code": "ES12345678",
+            "type": "supplier"
+        }]),
+        1,
+    )
+    .await;
+
+    // Taxes
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Create document
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "new-doc-id",
+            "invoiceNum": "F-0042",
+            "status": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verification GET — Holded stores EUR total and TRUNCATED currencyChange
+    // Real rate ≈ 1.0816622..., Holded truncates to "1.08"
+    // Stored EUR total: 2575 * 0.924503 ≈ 2380.59
+    // Round-trip: 2380.59 * 1.08 = 2571.0372 (diff from 2575 = 3.9628)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/new-doc-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "new-doc-id",
+            "docNumber": "F-0042",
+            "contact": "contact123",
+            "date": 1729468800,
+            "total": "2380.59",
+            "currency": "USD",
+            "currencyChange": "1.08",
+            "products": [{"name": "Tax preparation", "price": 2380.59, "units": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // PDF attach
+    Mock::given(method("POST"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/new-doc-id/attach",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Delete old document
+    Mock::given(method("DELETE"))
+        .and(path("/api/invoicing/v1/documents/purchase/old-doc-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Successfully deleted",
+            "id": "old-doc-id"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut params = sample_finish_recreate_params(uuid);
+    params.currency = Some("usd".to_string());
+    params.total = Some("2575".to_string());
+
+    let result = mcp.finish_recreate(params).await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["doc_id"], "new-doc-id", "result: {result}");
+    assert_eq!(parsed["old_document_deleted"], true, "result: {result}");
+    assert!(
+        !result.contains("VERIFICATION FAILED"),
+        "should not fail verification with ~0.15% currency rounding drift: {result}"
     );
 }

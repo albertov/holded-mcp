@@ -431,6 +431,19 @@ impl HoldedClient {
             .map_err(|e| HoldedError::Cache(format!("Failed to decode PDF base64: {}", e)))
     }
 
+    pub async fn delete_document(
+        &self,
+        doc_type: &str,
+        document_id: &str,
+    ) -> Result<DeleteResponse, HoldedError> {
+        let url = format!(
+            "{}/documents/{}/{}",
+            self.invoicing_base, doc_type, document_id
+        );
+        let builder = self.inner.delete(&url).header("key", &self.api_key);
+        self.execute(builder).await
+    }
+
     pub async fn list_document_attachments(
         &self,
         doc_type: &str,

@@ -16,7 +16,10 @@ use crate::holded::types::{
     Address, ContactDefaults, NewContact, NewDocument, NewDocumentItem, NewExpensesAccount,
     NewPayment, SendDocument, Tax, UpdateContact,
 };
-use crate::tools::composite::{FinishInvoiceParams, PendingUpload};
+use crate::tools::composite::{
+    DocumentCreationInput, DocumentCreationResult, FinishInvoiceParams, PendingRecreate,
+    PendingUpload,
+};
 use crate::tools::escape_hatch::*;
 use crate::tools::utility::{CalculateParams, calculate};
 
@@ -121,6 +124,7 @@ Contact updates are partial — only the fields you provide are changed. This is
 pub struct HoldedMcp {
     client: HoldedClient,
     pending_uploads: Arc<Mutex<HashMap<uuid::Uuid, PendingUpload>>>,
+    pending_recreates: Arc<Mutex<HashMap<uuid::Uuid, PendingRecreate>>>,
     exchange_client: Option<Arc<crate::exchange::ExchangeRateClient>>,
 }
 
@@ -132,28 +136,45 @@ impl HoldedMcp {
         Self {
             client,
             pending_uploads: Arc::new(Mutex::new(HashMap::new())),
+            pending_recreates: Arc::new(Mutex::new(HashMap::new())),
             exchange_client: exchange_client.map(Arc::new),
         }
     }
 
     pub fn spawn_cleanup_task(&self) {
         let uploads = self.pending_uploads.clone();
+        let recreates = self.pending_recreates.clone();
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
             loop {
                 interval.tick().await;
                 let now = std::time::Instant::now();
-                let mut uploads = uploads.lock().unwrap();
-                let expired: Vec<_> = uploads
-                    .iter()
-                    .filter(|(_, v)| {
-                        now.duration_since(v.created_at) > std::time::Duration::from_secs(1800)
-                    })
-                    .map(|(k, _)| *k)
-                    .collect();
-                for id in &expired {
-                    uploads.remove(id);
-                    tracing::warn!(?id, "Cleaned up expired upload session");
+                let ttl = std::time::Duration::from_secs(1800);
+
+                {
+                    let mut uploads = uploads.lock().unwrap();
+                    let expired: Vec<_> = uploads
+                        .iter()
+                        .filter(|(_, v)| now.duration_since(v.created_at) > ttl)
+                        .map(|(k, _)| *k)
+                        .collect();
+                    for id in &expired {
+                        uploads.remove(id);
+                        tracing::warn!(?id, "Cleaned up expired upload session");
+                    }
+                }
+
+                {
+                    let mut recreates = recreates.lock().unwrap();
+                    let expired: Vec<_> = recreates
+                        .iter()
+                        .filter(|(_, v)| now.duration_since(v.created_at) > ttl)
+                        .map(|(k, _)| *k)
+                        .collect();
+                    for id in &expired {
+                        recreates.remove(id);
+                        tracing::warn!(?id, "Cleaned up expired recreate session");
+                    }
                 }
             }
         });
@@ -179,6 +200,18 @@ impl HoldedMcp {
 
     pub fn has_pending_upload(&self, uuid: &uuid::Uuid) -> bool {
         self.pending_uploads.lock().unwrap().contains_key(uuid)
+    }
+
+    pub fn has_pending_recreate(&self, uuid: &uuid::Uuid) -> bool {
+        self.pending_recreates.lock().unwrap().contains_key(uuid)
+    }
+
+    pub fn insert_pending_recreate_sync(
+        &self,
+        session: PendingRecreate,
+    ) {
+        let mut recreates = self.pending_recreates.lock().unwrap();
+        recreates.insert(session.id, session);
     }
 }
 
@@ -226,6 +259,8 @@ impl ServerHandler for HoldedMcp {
             Self::review_document_tool_attr(),
             Self::update_document_tool_attr(),
             Self::get_exchange_rate_tool_attr(),
+            Self::begin_recreate_tool_attr(),
+            Self::finish_recreate_tool_attr(),
         ];
         Ok(rmcp::model::ListToolsResult {
             tools,
@@ -260,6 +295,8 @@ impl ServerHandler for HoldedMcp {
             "review_document" => Self::review_document_tool_call(tcc).await,
             "update_document" => Self::update_document_tool_call(tcc).await,
             "get_exchange_rate" => Self::get_exchange_rate_tool_call(tcc).await,
+            "begin_recreate" => Self::begin_recreate_tool_call(tcc).await,
+            "finish_recreate" => Self::finish_recreate_tool_call(tcc).await,
             _ => Err(rmcp::Error::invalid_params("unknown tool", None)),
         }
     }
@@ -400,17 +437,7 @@ impl ServerHandler for HoldedMcp {
                     .and_then(|args| args.get("output_file"))
                     .and_then(|v| v.as_str());
 
-                let (interactive_label, mode_instructions, step4_block, step5_block, checklist_item, report_file) = if output_file.is_none() {
-                    (
-                        "Interactive",
-                        "When discrepancies are found, **pause and present a report** to the user. \
-                         Wait for confirmation before applying any fixes.",
-                        STEP4_INTERACTIVE,
-                        STEP5_INTERACTIVE,
-                        "- [ ] Discrepancies were reported to user; fixes applied only after confirmation",
-                        "",
-                    )
-                } else {
+                let (interactive_label, mode_instructions, step4_block, step5_block, checklist_item, report_file) = if let Some(file) = output_file {
                     (
                         "Non-interactive",
                         "**NEVER stop, pause, or ask for confirmation.** Process every invoice in the date range \
@@ -421,7 +448,17 @@ impl ServerHandler for HoldedMcp {
                         STEP4_NON_INTERACTIVE,
                         "",
                         "- [ ] Discrepancies were appended to report file; no fixes applied",
-                        output_file.unwrap(),
+                        file,
+                    )
+                } else {
+                    (
+                        "Interactive",
+                        "When discrepancies are found, **pause and present a report** to the user. \
+                         Wait for confirmation before applying any fixes.",
+                        STEP4_INTERACTIVE,
+                        STEP5_INTERACTIVE,
+                        "- [ ] Discrepancies were reported to user; fixes applied only after confirmation",
+                        "",
                     )
                 };
 
@@ -552,10 +589,296 @@ impl HoldedMcp {
                 .to_string());
         }
 
+        // Build shared input
+        let input = DocumentCreationInput {
+            doc_type: params.doc_type.clone(),
+            contact_name: params.contact_name.clone(),
+            contact_nif: params.contact_nif.clone(),
+            contact_address: params.contact_address.clone(),
+            contact_city: params.contact_city.clone(),
+            contact_postal_code: params.contact_postal_code.clone(),
+            contact_province: params.contact_province.clone(),
+            contact_country: params.contact_country.clone(),
+            supplier_invoice_num: Some(params.supplier_invoice_num.clone()),
+            date: params.date.clone(),
+            due_date: params.due_date.clone(),
+            notes: params.notes.clone(),
+            items: params.items.clone(),
+            expenses_account: params.expenses_account.clone(),
+            numbering_series: params.numbering_series.clone(),
+            currency: params.currency.clone(),
+            total: params.total.clone(),
+            pdf_bytes: upload.pdf_bytes.clone(),
+            filename: upload.filename.clone(),
+        };
+
+        // Run shared pipeline: resolve → create → verify → attach
+        let creation = self.create_verify_attach_document(&input).await?;
+
+        // Consume the session so retries don't create duplicates
+        {
+            self.pending_uploads.lock().unwrap().remove(&uuid);
+        }
+
+        // Build response
+        let mut result = serde_json::json!({
+            "doc_id": creation.doc_id,
+            "invoice_num": creation.invoice_num,
+            "supplier_invoice_num": params.supplier_invoice_num.clone(),
+            "contact_id": creation.contact_id,
+            "contact_created": creation.contact_created,
+            "total": creation.total,
+            "email_sent": null,
+            "warnings": creation.warnings,
+        });
+        if let Some(rate) = creation.currency_change {
+            result["currency_change"] = serde_json::json!(rate);
+        }
+        Ok(result.to_string())
+    }
+
+    #[tool(
+        name = "begin_recreate",
+        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images plus current metadata. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document. After reviewing the images, call finish_recreate with corrected data.",
+        vis = pub
+    )]
+    pub async fn begin_recreate(
+        &self,
+        #[tool(param)] params: crate::tools::composite::BeginRecreateParams,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        self.begin_recreate_impl(&params).await
+    }
+
+    async fn begin_recreate_impl(
+        &self,
+        params: &crate::tools::composite::BeginRecreateParams,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        // Validate doc_type is purchase-side
+        if !is_purchase_side(&params.doc_type) {
+            return Err(rmcp::Error::invalid_params(
+                format!(
+                    "begin_recreate only supports purchase-side document types \
+                     (purchase, purchaserefund). Got: {}",
+                    params.doc_type
+                ),
+                None,
+            ));
+        }
+
+        // Fetch document
+        let doc = self
+            .client
+            .get_document(&params.doc_type, &params.document_id)
+            .await
+            .map_err(|e| {
+                rmcp::Error::invalid_params(format!("Failed to get document: {}", e), None)
+            })?;
+
+        // Validate draft status
+        if doc.status.unwrap_or(0) != 0 {
+            return Err(rmcp::Error::invalid_params(
+                format!(
+                    "Document {} is approved (status {}). Only draft documents (status 0) \
+                     can be recreated. Use the Holded UI for approved documents.",
+                    params.document_id,
+                    doc.status.unwrap_or(0)
+                ),
+                None,
+            ));
+        }
+
+        // Download PDF
+        let pdf_bytes = self
+            .client
+            .get_document_pdf(&params.doc_type, &params.document_id)
+            .await
+            .map_err(|e| {
+                rmcp::Error::invalid_params(
+                    format!(
+                        "Could not download PDF for document {}. The document may not have \
+                         an attached PDF. Cannot proceed with recreation without the original \
+                         PDF: {}",
+                        params.document_id, e
+                    ),
+                    None,
+                )
+            })?;
+
+        if pdf_bytes.is_empty() {
+            return Err(rmcp::Error::invalid_params(
+                format!(
+                    "Could not download PDF for document {}. The document may not have \
+                     an attached PDF. Cannot proceed with recreation without the original PDF.",
+                    params.document_id
+                ),
+                None,
+            ));
+        }
+
+        // Render PDF to PNG
+        let pages = crate::pdf::render_pdf_to_png(&pdf_bytes, 300).map_err(|e| {
+            rmcp::Error::invalid_params(format!("Failed to render PDF: {}", e), None)
+        })?;
+        let page_count = pages.len();
+
+        // Store recreate session
+        let uuid = uuid::Uuid::new_v4();
+        let filename = format!("recreate-{}.pdf", params.document_id);
+        {
+            let mut recreates = self.pending_recreates.lock().unwrap();
+            recreates.insert(
+                uuid,
+                PendingRecreate {
+                    id: uuid,
+                    doc_type: params.doc_type.clone(),
+                    document_id: params.document_id.clone(),
+                    pdf_bytes,
+                    filename,
+                    old_document: doc.clone(),
+                    created_at: std::time::Instant::now(),
+                },
+            );
+        }
+
+        let metadata = serde_json::json!({
+            "uuid": uuid.to_string(),
+            "pages": page_count,
+        });
+
+        let mut content = Vec::with_capacity(page_count + 1);
+        content.push(Content::text(metadata.to_string()));
+
+        for page_png in pages {
+            let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
+            content.push(Content::image(base64_png, "image/png"));
+        }
+
+        Ok(CallToolResult::success(content))
+    }
+
+    #[tool(
+        name = "finish_recreate",
+        description = "Complete draft document recreation. Provide corrected data (extracted from the PDF images returned by begin_recreate). Creates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
+        vis = pub
+    )]
+    pub async fn finish_recreate(
+        &self,
+        #[tool(param)] params: crate::tools::composite::FinishRecreateParams,
+    ) -> String {
+        match self.finish_recreate_impl(&params).await {
+            Ok(s) => s,
+            Err(e) => serde_json::json!({ "error": e }).to_string(),
+        }
+    }
+
+    async fn finish_recreate_impl(
+        &self,
+        params: &crate::tools::composite::FinishRecreateParams,
+    ) -> Result<String, String> {
+        let uuid =
+            uuid::Uuid::parse_str(&params.uuid).map_err(|e| format!("Invalid UUID: {}", e))?;
+
+        // Validate doc_type is purchase-side
+        if !is_purchase_side(&params.doc_type) {
+            return Err(format!(
+                "finish_recreate only supports purchase-side document types \
+                 (purchase, purchaserefund). Got: {}",
+                params.doc_type
+            ));
+        }
+
+        // Retrieve recreate session
+        let session = {
+            let mut recreates = self.pending_recreates.lock().unwrap();
+            recreates.remove(&uuid).ok_or_else(|| {
+                "Recreate session not found or expired. Call begin_recreate again.".to_string()
+            })?
+        };
+
+        // Validate doc_type matches
+        if params.doc_type != session.doc_type {
+            return Err(format!(
+                "doc_type mismatch: begin_recreate used '{}' but finish_recreate received '{}'. \
+                 Use the same doc_type for both calls.",
+                session.doc_type, params.doc_type
+            ));
+        }
+
+        // Build shared input from recreate params + session
+        let input = DocumentCreationInput {
+            doc_type: params.doc_type.clone(),
+            contact_name: params.contact_name.clone(),
+            contact_nif: params.contact_nif.clone(),
+            contact_address: params.contact_address.clone(),
+            contact_city: params.contact_city.clone(),
+            contact_postal_code: params.contact_postal_code.clone(),
+            contact_province: params.contact_province.clone(),
+            contact_country: params.contact_country.clone(),
+            supplier_invoice_num: params.supplier_invoice_num.clone(),
+            date: params.date.clone(),
+            due_date: params.due_date.clone(),
+            notes: params.notes.clone(),
+            items: params.items.clone(),
+            expenses_account: params.expenses_account.clone(),
+            numbering_series: params.numbering_series.clone(),
+            currency: params.currency.clone(),
+            total: params.total.clone(),
+            pdf_bytes: session.pdf_bytes,
+            filename: session.filename,
+        };
+
+        // Run shared pipeline: resolve → create → verify → attach
+        let creation = self.create_verify_attach_document(&input).await?;
+
+        // Delete old document (only after verification + attachment succeed)
+        let (old_document_deleted, warnings) = match self
+            .client
+            .delete_document(&session.doc_type, &session.document_id)
+            .await
+        {
+            Ok(_) => (true, creation.warnings),
+            Err(e) => {
+                let mut warnings = creation.warnings;
+                warnings.push(format!(
+                    "New document created successfully but failed to delete old document {}: {}. \
+                     Please delete it manually.",
+                    session.document_id, e
+                ));
+                (false, warnings)
+            }
+        };
+
+        // Build response
+        let mut result = serde_json::json!({
+            "doc_id": creation.doc_id,
+            "invoice_num": creation.invoice_num,
+            "supplier_invoice_num": params.supplier_invoice_num,
+            "contact_id": creation.contact_id,
+            "contact_created": creation.contact_created,
+            "total": creation.total,
+            "email_sent": null,
+            "warnings": warnings,
+            "old_document_id": session.document_id,
+            "old_document_deleted": old_document_deleted,
+        });
+        if let Some(rate) = creation.currency_change {
+            result["currency_change"] = serde_json::json!(rate);
+        }
+        Ok(result.to_string())
+    }
+
+    /// Shared pipeline: resolve contact → resolve items → build doc → create → verify → attach PDF.
+    ///
+    /// Used by both `finish_invoice_upload` and `finish_recreate`. Does NOT handle
+    /// email sending or old-document deletion — callers add those steps themselves.
+    async fn create_verify_attach_document(
+        &self,
+        input: &DocumentCreationInput,
+    ) -> Result<DocumentCreationResult, String> {
         let mut warnings = Vec::new();
 
         // Normalize total decimal separator
-        let total = params.total.as_ref().map(|t| {
+        let total = input.total.as_ref().map(|t| {
             let (norm, modified) = normalize_decimal(t);
             if modified {
                 warnings.push(format!(
@@ -568,14 +891,14 @@ impl HoldedMcp {
 
         // Resolve contact
         let (contact_id, contact_created) =
-            resolve_or_create_contact(&self.client, &params.doc_type, params).await?;
+            resolve_or_create_contact_from_input(&self.client, input).await?;
 
         // Resolve taxes, normalize item decimals, build line items
         let (items, item_warnings, resolved_exp_account_id) = resolve_line_items(
             &self.client,
-            &params.doc_type,
-            &params.items,
-            &params.expenses_account,
+            &input.doc_type,
+            &input.items,
+            &input.expenses_account,
         )
         .await?;
         warnings.extend(item_warnings);
@@ -583,26 +906,25 @@ impl HoldedMcp {
         let submitted_items_count = items.len();
 
         // Resolve numbering series
-        let num_serie_id = if let Some(ref series) = params.numbering_series {
-            resolve_numbering_series(&self.client, &params.doc_type, series).await?
+        let num_serie_id = if let Some(ref series) = input.numbering_series {
+            resolve_numbering_series(&self.client, &input.doc_type, series).await?
         } else {
             None
         };
 
         // Build document
-        let invoice_date = IsoDate::parse(&params.date)
-            .map_err(|e| e.to_string())?;
+        let invoice_date = IsoDate::parse(&input.date).map_err(|e| e.to_string())?;
         let date_ts = invoice_date.to_timestamp();
 
-        let due_date_ts = params
+        let due_date_ts = input
             .due_date
             .as_ref()
             .and_then(|d| IsoDate::parse(d).ok().map(|d| d.to_timestamp()));
 
-        let invoice_num = Some(params.supplier_invoice_num.clone());
+        let invoice_num = input.supplier_invoice_num.clone();
 
         // Resolve exchange rate for non-EUR currencies
-        let currency_change: Option<f64> = if let Some(ref c) = params.currency {
+        let currency_change: Option<f64> = if let Some(ref c) = input.currency {
             let currency_upper = c.to_uppercase();
             if currency_upper != "EUR" {
                 let exchange = self.exchange_client.as_ref().ok_or_else(|| {
@@ -610,8 +932,9 @@ impl HoldedMcp {
                      without exchange rate configuration."
                         .to_string()
                 })?;
-                let currency: crate::exchange::Currency =
-                    currency_upper.parse().map_err(|e: crate::exchange::ExchangeError| e.to_string())?;
+                let currency: crate::exchange::Currency = currency_upper
+                    .parse()
+                    .map_err(|e: crate::exchange::ExchangeError| e.to_string())?;
                 let change = exchange
                     .get_currency_change(invoice_date, currency)
                     .await
@@ -619,12 +942,14 @@ impl HoldedMcp {
                 let rate = rust_decimal::Decimal::ONE / change;
                 warnings.push(format!(
                     "Exchange rate for {}: 1 {} = {} EUR (currencyChange={})",
-                    params.date, currency_upper, rate, change
+                    input.date, currency_upper, rate, change
                 ));
                 use rust_decimal::prelude::ToPrimitive;
-                Some(change.to_f64().ok_or_else(|| {
-                    "Failed to convert exchange rate to f64".to_string()
-                })?)
+                Some(
+                    change
+                        .to_f64()
+                        .ok_or_else(|| "Failed to convert exchange rate to f64".to_string())?,
+                )
             } else {
                 None
             }
@@ -634,15 +959,15 @@ impl HoldedMcp {
 
         let new_doc = NewDocument {
             contact_id: contact_id.clone(),
-            contact_code: params.contact_nif.clone(),
-            contact_name: Some(params.contact_name.clone()),
+            contact_code: input.contact_nif.clone(),
+            contact_name: Some(input.contact_name.clone()),
             date: date_ts,
             due_date: due_date_ts,
-            notes: params.notes.clone(),
+            notes: input.notes.clone(),
             items,
             invoice_num,
             num_serie_id,
-            currency: params.currency.clone(),
+            currency: input.currency.clone(),
             currency_change,
             apply_contact_defaults: false,
         };
@@ -650,19 +975,14 @@ impl HoldedMcp {
         // Create document
         let doc = self
             .client
-            .create_document(&params.doc_type, &new_doc)
+            .create_document(&input.doc_type, &new_doc)
             .await
             .map_err(|e| format!("Failed to create document: {}", e))?;
-
-        // Document created — consume the session so retries don't create duplicates
-        {
-            self.pending_uploads.lock().unwrap().remove(&uuid);
-        }
 
         // Post-creation verification: read back the stored document and compare
         let stored = self
             .client
-            .get_document(&params.doc_type, &doc.id)
+            .get_document(&input.doc_type, &doc.id)
             .await
             .map_err(|e| {
                 format!(
@@ -681,9 +1001,7 @@ impl HoldedMcp {
             ));
         }
 
-        // Check total with precision-safe comparison.
-        // For non-EUR invoices, the stored total is in EUR while submitted total
-        // is in the original currency. Use currencyChange to convert for comparison.
+        // Check total with precision-safe comparison
         if let Some(ref submitted_total) = total {
             let submitted_dec: Option<rust_decimal::Decimal> = submitted_total.parse().ok();
             let stored_dec: Option<rust_decimal::Decimal> =
@@ -691,26 +1009,28 @@ impl HoldedMcp {
 
             match (submitted_dec, stored_dec) {
                 (Some(sub), Some(sto)) => {
-                    // For non-EUR: recover face value from stored EUR total
-                    let (expected_face_value, is_converted) = if let Some(ref rate_str) =
-                        stored.currency_change
-                    {
-                        if let Ok(rate) = rate_str.parse::<rust_decimal::Decimal>() {
-                            if rate != rust_decimal::Decimal::ONE {
-                                (sto * rate, true)
+                    let (expected_face_value, is_converted) =
+                        if let Some(ref rate_str) = stored.currency_change {
+                            if let Ok(rate) = rate_str.parse::<rust_decimal::Decimal>() {
+                                if rate != rust_decimal::Decimal::ONE {
+                                    (sto * rate, true)
+                                } else {
+                                    (sto, false)
+                                }
                             } else {
                                 (sto, false)
                             }
                         } else {
                             (sto, false)
-                        }
-                    } else {
-                        (sto, false)
-                    };
+                        };
 
                     let tolerance = if is_converted {
-                        // Wider tolerance for currency-converted amounts due to rounding
-                        rust_decimal::Decimal::new(5, 1) // 0.5
+                        // Holded truncates currencyChange to ~2 decimal places,
+                        // so round-trip conversion (stored EUR × rate → original
+                        // currency) introduces drift proportional to the total.
+                        // Use 0.5% of submitted total with a floor of 1.0.
+                        let pct = sub.abs() * rust_decimal::Decimal::new(5, 3); // 0.005
+                        std::cmp::max(rust_decimal::Decimal::ONE, pct)
                     } else {
                         rust_decimal::Decimal::new(1, 2) // 0.01
                     };
@@ -728,10 +1048,10 @@ impl HoldedMcp {
                                 "Total mismatch (currency-converted): submitted {} {} but stored {} EUR \
                                  (face value {} {} via currencyChange={}; diff: {})",
                                 submitted_total,
-                                params.currency.as_deref().unwrap_or("?"),
+                                input.currency.as_deref().unwrap_or("?"),
                                 stored.total.as_deref().unwrap_or("null"),
                                 expected_face_value,
-                                params.currency.as_deref().unwrap_or("?"),
+                                input.currency.as_deref().unwrap_or("?"),
                                 stored.currency_change.as_deref().unwrap_or("?"),
                                 (sub - expected_face_value).abs()
                             ));
@@ -765,7 +1085,7 @@ impl HoldedMcp {
                         expected_id,
                         item.accounting_account_id.as_deref().unwrap_or("none")
                     ));
-                    break; // one mismatch is enough to flag
+                    break;
                 }
             }
         }
@@ -788,10 +1108,10 @@ impl HoldedMcp {
         let attach_result = self
             .client
             .attach_document(
-                &params.doc_type,
+                &input.doc_type,
                 &doc.id,
-                &upload.pdf_bytes,
-                &upload.filename,
+                &input.pdf_bytes,
+                &input.filename,
             )
             .await;
 
@@ -803,49 +1123,15 @@ impl HoldedMcp {
             ));
         }
 
-        // Send email if requested
-        let email_sent = if let Some(ref email) = params.send_email {
-            let send_doc = SendDocument {
-                emails: vec![email.clone()],
-                subject: Some(format!(
-                    "Invoice {}",
-                    doc.invoice_num.as_deref().unwrap_or("")
-                )),
-                message: Some(format!(
-                    "Please find attached document {}.",
-                    doc.invoice_num.as_deref().unwrap_or("")
-                )),
-            };
-            match self
-                .client
-                .send_document(&params.doc_type, &doc.id, &send_doc)
-                .await
-            {
-                Ok(()) => Some(true),
-                Err(e) => {
-                    warnings.push(format!("Email send failed: {}", e));
-                    Some(false)
-                }
-            }
-        } else {
-            None
-        };
-
-        // Use verified (stored) total in response, not echoed input
-        let mut result = serde_json::json!({
-            "doc_id": doc.id,
-            "invoice_num": doc.invoice_num.unwrap_or_default(),
-            "supplier_invoice_num": params.supplier_invoice_num.clone(),
-            "contact_id": contact_id,
-            "contact_created": contact_created,
-            "total": stored.total.unwrap_or_else(|| "unknown".to_string()),
-            "email_sent": email_sent,
-            "warnings": warnings,
-        });
-        if let Some(rate) = currency_change {
-            result["currency_change"] = serde_json::json!(rate);
-        }
-        Ok(result.to_string())
+        Ok(DocumentCreationResult {
+            doc_id: doc.id,
+            invoice_num: doc.invoice_num.unwrap_or_default(),
+            contact_id,
+            contact_created,
+            total: stored.total.unwrap_or_else(|| "unknown".to_string()),
+            warnings,
+            currency_change,
+        })
     }
 
     #[tool(name = "find_or_create_supplier", description = "Search for supplier by NIF or create new one. Note: text fields (especially country) are accent-sensitive upstream — use exact accented forms (e.g. 'España' not 'Espana').", vis = pub)]
@@ -1409,7 +1695,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "update_document",
-        description = "Update an existing document's items, date, notes, or currency. ONLY works on un-approved (draft) documents. Cannot change the associated contact/supplier — if the wrong contact was assigned, delete and re-create the document. Use this to fix broken invoices that were created with incorrect data.",
+        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Cannot change currency, exchange rate, or contact — use begin_recreate/finish_recreate to correct those fields on draft documents.",
         vis = pub
     )]
     pub async fn update_document(
@@ -1486,7 +1772,6 @@ impl HoldedMcp {
             notes: params.notes.clone(),
             date,
             description: None,
-            currency: params.currency.clone(),
             exp_account_id,
         };
 
@@ -1737,36 +2022,37 @@ fn contact_type_for_doc(doc_type: &str) -> &str {
 }
 
 /// Returns `(contact_id, was_created)`.
-async fn resolve_or_create_contact(
+///
+/// Searches by NIF then name; creates a new contact if neither matches.
+async fn resolve_or_create_contact_from_input(
     client: &HoldedClient,
-    doc_type: &str,
-    params: &FinishInvoiceParams,
+    input: &DocumentCreationInput,
 ) -> Result<(String, bool), String> {
-    let existing = if let Some(ref nif) = params.contact_nif {
+    let existing = if let Some(ref nif) = input.contact_nif {
         client.search_contact_by_nif(nif).await
     } else {
         None
     };
     let existing = match existing {
         Some(c) => Some(c),
-        None => client.search_contact_by_name(&params.contact_name).await,
+        None => client.search_contact_by_name(&input.contact_name).await,
     };
 
     if let Some(c) = existing {
         return Ok((c.id.unwrap_or_default(), false));
     }
 
-    let ct = contact_type_for_doc(doc_type);
+    let ct = contact_type_for_doc(&input.doc_type);
     let new_contact = NewContact {
         r#type: ct.to_string(),
-        code: params.contact_nif.clone().unwrap_or_default(),
-        name: params.contact_name.clone(),
-        bill_address: params.contact_address.as_ref().map(|address| Address {
+        code: input.contact_nif.clone().unwrap_or_default(),
+        name: input.contact_name.clone(),
+        bill_address: input.contact_address.as_ref().map(|address| Address {
             address: Some(address.clone()),
-            city: params.contact_city.clone(),
-            postal_code: params.contact_postal_code.clone(),
-            province: params.contact_province.clone(),
-            country: params.contact_country.clone(),
+            city: input.contact_city.clone(),
+            postal_code: input.contact_postal_code.clone(),
+            province: input.contact_province.clone(),
+            country: input.contact_country.clone(),
         }),
         tax_operation: None,
         defaults: None,
@@ -2314,6 +2600,8 @@ mod tests {
         let _ = HoldedMcp::pay_document_tool_attr();
         let _ = HoldedMcp::review_document_tool_attr();
         let _ = HoldedMcp::update_document_tool_attr();
+        let _ = HoldedMcp::begin_recreate_tool_attr();
+        let _ = HoldedMcp::finish_recreate_tool_attr();
     }
 
     #[test]

@@ -10,6 +10,17 @@ pub struct PendingUpload {
     pub created_at: std::time::Instant,
 }
 
+#[derive(Debug, Clone)]
+pub struct PendingRecreate {
+    pub id: uuid::Uuid,
+    pub doc_type: String,
+    pub document_id: String,
+    pub pdf_bytes: Vec<u8>,
+    pub filename: String,
+    pub old_document: crate::holded::types::Document,
+    pub created_at: std::time::Instant,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FinishInvoiceParams {
@@ -100,6 +111,17 @@ pub struct FindOrCreateSupplierParams {
     pub default_expenses_account: Option<String>,
 }
 
+// -- Begin Recreate --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BeginRecreateParams {
+    /// Document type: "purchase" or "purchaserefund"
+    pub doc_type: String,
+    /// Holded document ID to recreate
+    pub document_id: String,
+}
+
 // -- Update Document --
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -118,9 +140,6 @@ pub struct UpdateDocumentParams {
     /// Expenses account name or number to apply to all items
     #[serde(default)]
     pub expenses_account: Option<String>,
-    /// Currency code (e.g. "USD", "EUR"). Use to correct currency on existing documents.
-    #[serde(default)]
-    pub currency: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -130,6 +149,83 @@ pub struct FindOrCreateSupplierResult {
     pub name: String,
     pub code: String,
     pub is_new: bool,
+}
+
+// -- Finish Recreate --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishRecreateParams {
+    /// UUID from begin_recreate
+    pub uuid: String,
+    /// Document type: "purchase" or "purchaserefund"
+    pub doc_type: String,
+    pub contact_name: String,
+    #[serde(default)]
+    pub contact_nif: Option<String>,
+    #[serde(default)]
+    pub contact_address: Option<String>,
+    #[serde(default)]
+    pub contact_city: Option<String>,
+    #[serde(default)]
+    pub contact_postal_code: Option<String>,
+    #[serde(default)]
+    pub contact_province: Option<String>,
+    #[serde(default)]
+    pub contact_country: Option<String>,
+    #[serde(default)]
+    pub supplier_invoice_num: Option<String>,
+    pub date: String,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    pub items: Vec<LineItem>,
+    #[serde(default)]
+    pub expenses_account: Option<String>,
+    #[serde(default)]
+    pub numbering_series: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Invoice face value total for verification
+    #[serde(default)]
+    pub total: Option<String>,
+}
+
+// -- Shared Document Creation --
+
+/// Common input for the shared create-verify-attach pipeline.
+pub(crate) struct DocumentCreationInput {
+    pub doc_type: String,
+    pub contact_name: String,
+    pub contact_nif: Option<String>,
+    pub contact_address: Option<String>,
+    pub contact_city: Option<String>,
+    pub contact_postal_code: Option<String>,
+    pub contact_province: Option<String>,
+    pub contact_country: Option<String>,
+    pub supplier_invoice_num: Option<String>,
+    pub date: String,
+    pub due_date: Option<String>,
+    pub notes: Option<String>,
+    pub items: Vec<LineItem>,
+    pub expenses_account: Option<String>,
+    pub numbering_series: Option<String>,
+    pub currency: Option<String>,
+    pub total: Option<String>,
+    pub pdf_bytes: Vec<u8>,
+    pub filename: String,
+}
+
+/// Result from the shared create-verify-attach pipeline.
+pub(crate) struct DocumentCreationResult {
+    pub doc_id: String,
+    pub invoice_num: String,
+    pub contact_id: String,
+    pub contact_created: bool,
+    pub total: String,
+    pub warnings: Vec<String>,
+    pub currency_change: Option<f64>,
 }
 
 // -- Exchange Rate --

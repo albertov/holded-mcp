@@ -448,6 +448,17 @@ pub struct CreateResponse {
     pub invoice_num: Option<String>,
 }
 
+// -- Delete Response --
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeleteResponse {
+    pub status: i64,
+    #[serde(default)]
+    pub info: String,
+    #[serde(default)]
+    pub id: String,
+}
+
 // -- Update Document --
 
 #[derive(Debug, Clone, Serialize)]
@@ -461,8 +472,6 @@ pub struct UpdateDocument {
     pub date: Option<i64>,
     #[serde(rename = "desc", skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub currency: Option<String>,
     #[serde(rename = "expAccountId", skip_serializing_if = "Option::is_none")]
     pub exp_account_id: Option<String>,
 }
