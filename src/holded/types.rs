@@ -155,12 +155,11 @@ pub struct Tax {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ExpensesAccount {
-    #[serde(rename = "_id")]
     pub id: String,
     pub name: String,
     #[serde(rename = "desc")]
     pub description: String,
-    #[serde(rename = "accNum")]
+    #[serde(rename = "accountNum")]
     pub account_number: i64,
 }
 
@@ -298,14 +297,17 @@ pub struct NumberingSeries {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Treasury {
-    #[serde(rename = "_id")]
     pub id: String,
     pub name: String,
     #[serde(rename = "type")]
     pub treasury_type: String,
     #[serde(deserialize_with = "string_or_number")]
     pub balance: String,
-    #[serde(rename = "accountNumber")]
+    #[serde(
+        rename = "accountNumber",
+        default,
+        deserialize_with = "option_string_or_number"
+    )]
     pub account_number: Option<String>,
     pub iban: Option<String>,
     pub swift: Option<String>,
