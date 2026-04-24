@@ -1505,3 +1505,30 @@ async fn test_session_survives_failed_finish() {
         "session should survive a failed finish_invoice_upload"
     );
 }
+
+// Bug 1: Empty response body should return clear error, not serde gibberish
+#[tokio::test]
+async fn test_empty_body_returns_clear_error() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/treasuries"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(Vec::new()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp.list_treasuries().await;
+    assert!(
+        result.contains("error"),
+        "empty body should return an error, got: {}",
+        result
+    );
+    assert!(
+        result.contains("empty"),
+        "error should mention empty body, got: {}",
+        result
+    );
+}
