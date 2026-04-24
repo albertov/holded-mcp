@@ -344,4 +344,68 @@ mod tests {
         assert_eq!(doc.id, "doc789");
         assert_eq!(doc.invoice_num, "P-002");
     }
+
+    /// Bug 2: Holded API returns numeric total (41.849999999999994) where
+    /// our type expects a string. Deserialization must accept both.
+    #[test]
+    fn document_deserializes_numeric_total() {
+        let json = r#"{
+            "_id": "doc001",
+            "invoiceNum": "P-100",
+            "contactId": "c1",
+            "date": 1700000000,
+            "total": 41.849999999999994
+        }"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("numeric total should deserialize to string");
+        assert_eq!(doc.total.as_deref(), Some("41.849999999999994"));
+    }
+
+    /// String totals must still work.
+    #[test]
+    fn document_deserializes_string_total() {
+        let json = r#"{
+            "_id": "doc002",
+            "invoiceNum": "P-101",
+            "contactId": "c1",
+            "date": 1700000000,
+            "total": "100.50"
+        }"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("string total should still work");
+        assert_eq!(doc.total.as_deref(), Some("100.50"));
+    }
+
+    /// Null total should deserialize to None.
+    #[test]
+    fn document_deserializes_null_total() {
+        let json = r#"{
+            "_id": "doc003",
+            "invoiceNum": "P-102",
+            "contactId": "c1",
+            "date": 1700000000,
+            "total": null
+        }"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("null total should deserialize to None");
+        assert_eq!(doc.total, None);
+    }
+
+    /// Payment amount can come back as a number from the API.
+    #[test]
+    fn payment_deserializes_numeric_amount() {
+        let json = r#"{"_id": "pay001", "documentId": "doc1", "date": 1700000000, "amount": 41.86}"#;
+        let payment: Payment =
+            serde_json::from_str(json).expect("numeric amount should deserialize to string");
+        assert_eq!(payment.amount, "41.86");
+    }
+
+    /// Treasury balance can come back as a number.
+    #[test]
+    fn treasury_deserializes_numeric_balance() {
+        let json = r#"{"_id": "t1", "name": "Caja", "type": "cash", "balance": 1234.56}"#;
+        let treasury: Treasury =
+            serde_json::from_str(json).expect("numeric balance should deserialize to string");
+        assert_eq!(treasury.balance, "1234.56");
+    }
 }
