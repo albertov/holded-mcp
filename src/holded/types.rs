@@ -271,6 +271,7 @@ pub struct NewDocument {
 #[serde(rename_all = "camelCase")]
 pub struct NewDocumentItem {
     pub name: String,
+    #[serde(rename = "units")]
     pub qty: String,
     #[serde(rename = "subtotal")]
     pub unit_price: String,

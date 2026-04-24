@@ -1149,7 +1149,7 @@ async fn test_field_mappings() {
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/purchase"))
         .and(body_partial_json(
-            json!({"items": [{"name": "Service A", "qty": "2", "subtotal": "50.00"}]}),
+            json!({"items": [{"name": "Service A", "units": "2", "subtotal": "50.00"}]}),
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-map",
