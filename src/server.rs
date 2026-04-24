@@ -701,7 +701,15 @@ impl HoldedMcp {
             .list_documents(&params.doc_type, list_params)
             .await
         {
-            Ok(docs) => serde_json::json!({ "documents": docs }).to_string(),
+            Ok(docs) => {
+                let mut result = serde_json::json!({ "documents": docs });
+                if let Some(arr) = result["documents"].as_array_mut() {
+                    for doc in arr {
+                        format_document_dates(doc);
+                    }
+                }
+                result.to_string()
+            }
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
     }
@@ -736,6 +744,7 @@ impl HoldedMcp {
                 }
 
                 let mut result = serde_json::json!({ "document": doc });
+                format_document_dates(&mut result["document"]);
                 if !warnings.is_empty() {
                     result["warnings"] = serde_json::json!(warnings);
                 }
@@ -825,6 +834,7 @@ impl HoldedMcp {
         }
 
         let mut doc_json = serde_json::json!({ "document": doc });
+        format_document_dates(&mut doc_json["document"]);
         if !warnings.is_empty() {
             doc_json["warnings"] = serde_json::json!(warnings);
         }
@@ -1057,6 +1067,27 @@ impl HoldedMcp {
 }
 
 // -- Helper functions --
+
+/// Convert epoch-second date fields to ISO 8601 strings in a document JSON object.
+///
+/// Mutates in place: `"date": 1717884000` → `"date": "2024-06-09"`,
+/// and similarly for `"dueDate"`.
+fn format_document_dates(doc: &mut serde_json::Value) {
+    if let Some(obj) = doc.as_object_mut() {
+        for key in &["date", "dueDate"] {
+            if let Some(serde_json::Value::Number(n)) = obj.get(*key) {
+                if let Some(ts) = n.as_i64() {
+                    if let Some(iso) = IsoDate::from_timestamp(ts) {
+                        obj.insert(
+                            key.to_string(),
+                            serde_json::Value::String(iso.0.to_string()),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
 
 fn is_purchase_side(doc_type: &str) -> bool {
     matches!(doc_type, "purchase" | "purchaserefund")
@@ -1659,5 +1690,42 @@ mod tests {
         let _ = HoldedMcp::pay_document_tool_attr();
         let _ = HoldedMcp::review_document_tool_attr();
         let _ = HoldedMcp::update_document_tool_attr();
+    }
+
+    #[test]
+    fn format_document_dates_converts_epoch_to_iso() {
+        // 1717891200 = 2024-06-09 00:00:00 UTC
+        let mut doc = serde_json::json!({
+            "id": "d1",
+            "date": 1717891200,
+            "dueDate": 1718496000
+        });
+        super::format_document_dates(&mut doc);
+        assert_eq!(doc["date"], "2024-06-09");
+        assert_eq!(doc["dueDate"], "2024-06-16");
+    }
+
+    #[test]
+    fn format_document_dates_leaves_missing_fields() {
+        let mut doc = serde_json::json!({
+            "id": "d2",
+            "date": 1717891200
+        });
+        super::format_document_dates(&mut doc);
+        assert_eq!(doc["date"], "2024-06-09");
+        assert!(doc.get("dueDate").is_none());
+    }
+
+    #[test]
+    fn format_document_dates_leaves_null_due_date() {
+        let mut doc = serde_json::json!({
+            "id": "d3",
+            "date": 1717891200,
+            "dueDate": null
+        });
+        super::format_document_dates(&mut doc);
+        assert_eq!(doc["date"], "2024-06-09");
+        // null is not a Number, so it's left untouched
+        assert!(doc["dueDate"].is_null());
     }
 }
