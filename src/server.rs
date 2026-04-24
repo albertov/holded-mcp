@@ -943,6 +943,7 @@ impl HoldedMcp {
             notes: params.notes.clone(),
             date,
             description: None,
+            currency: params.currency.clone(),
         };
 
         // Perform the update

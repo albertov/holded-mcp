@@ -2110,6 +2110,7 @@ async fn test_update_document_rejects_approved() {
             date: None,
             notes: None,
             expenses_account: None,
+            currency: None,
         })
         .await;
 
@@ -2204,6 +2205,7 @@ async fn test_update_document_success() {
             date: None,
             notes: None,
             expenses_account: None,
+            currency: None,
         })
         .await;
 
@@ -2214,6 +2216,62 @@ async fn test_update_document_success() {
     assert!(
         result.contains("\"total\""),
         "should contain total: {result}"
+    );
+    assert!(
+        !result.contains("\"error\""),
+        "should not contain error: {result}"
+    );
+}
+
+// Update document should succeed even when API response omits id
+#[tokio::test]
+async fn test_update_document_response_without_id() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // GET: check approval status (draft)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-no-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-no-id",
+            "docNumber": "P-NOID",
+            "contact": "c1",
+            "date": 1700000000,
+            "status": 0,
+            "total": 100.0,
+            "products": [{"name": "Item", "price": 100.0, "units": 1}]
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    // PUT: API returns response WITHOUT id field (this was causing the bug)
+    Mock::given(method("PUT"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-no-id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Updated"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .update_document(holded_mcp::tools::composite::UpdateDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-no-id".to_string(),
+            items: None,
+            date: Some("2024-05-21".to_string()),
+            notes: None,
+            expenses_account: None,
+            currency: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("\"updated\":true"),
+        "date-only update should succeed even without id in response: {result}"
     );
     assert!(
         !result.contains("\"error\""),

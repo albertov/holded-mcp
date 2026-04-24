@@ -406,12 +406,15 @@ pub struct UpdateDocument {
     pub date: Option<i64>,
     #[serde(rename = "desc", skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateResponse {
-    pub id: String,
+    #[serde(default)]
+    pub id: Option<String>,
     #[serde(default)]
     pub status: Option<i64>,
     #[serde(default)]
@@ -592,6 +595,17 @@ mod tests {
         assert_eq!(resp.invoice_id, None);
         assert_eq!(resp.invoice_num, None);
         assert_eq!(resp.payment_id, None);
+    }
+
+    /// UpdateResponse: API may omit id field
+    #[test]
+    fn update_response_deserializes_without_id() {
+        let json = r#"{"status": 1, "info": "Updated"}"#;
+        let resp: UpdateResponse =
+            serde_json::from_str(json).expect("should deserialize without id");
+        assert_eq!(resp.status, Some(1));
+        assert_eq!(resp.info.as_deref(), Some("Updated"));
+        assert_eq!(resp.id, None);
     }
 
     /// Treasury: real API shape (id not _id, balance as number, accountNumber as number)

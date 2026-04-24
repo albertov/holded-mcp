@@ -118,6 +118,9 @@ pub struct UpdateDocumentParams {
     /// Expenses account name or number to apply to all items
     #[serde(default)]
     pub expenses_account: Option<String>,
+    /// Currency code (e.g. "USD", "EUR"). Use to correct currency on existing documents.
+    #[serde(default)]
+    pub currency: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
