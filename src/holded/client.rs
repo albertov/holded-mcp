@@ -169,6 +169,23 @@ impl HoldedClient {
         Ok(result)
     }
 
+    pub async fn update_contact(
+        &self,
+        contact_id: &str,
+        update: &UpdateContact,
+    ) -> Result<UpdateResponse, HoldedError> {
+        let url = format!("{}/contacts/{}", self.invoicing_base, contact_id);
+        let builder = self
+            .inner
+            .put(&url)
+            .header("key", &self.api_key)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(update)?);
+        let result: UpdateResponse = self.execute(builder).await?;
+        self.invalidate_cache(CacheKind::Contacts).await;
+        Ok(result)
+    }
+
     pub async fn search_contact_by_nif(&self, nif: &str) -> Option<Contact> {
         let needle = nif.trim().to_uppercase();
         match self.all_contacts().await {

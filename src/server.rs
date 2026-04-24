@@ -14,7 +14,7 @@ use crate::date::IsoDate;
 use crate::holded::client::HoldedClient;
 use crate::holded::types::{
     Address, ContactDefaults, NewContact, NewDocument, NewDocumentItem, NewExpensesAccount,
-    NewPayment, SendDocument, Tax,
+    NewPayment, SendDocument, Tax, UpdateContact,
 };
 use crate::tools::composite::{FinishInvoiceParams, PendingUpload};
 use crate::tools::escape_hatch::*;
@@ -117,6 +117,7 @@ impl ServerHandler for HoldedMcp {
             Self::list_contacts_tool_attr(),
             Self::get_contact_tool_attr(),
             Self::create_contact_tool_attr(),
+            Self::update_contact_tool_attr(),
             Self::list_taxes_tool_attr(),
             Self::list_expenses_accounts_tool_attr(),
             Self::create_expenses_account_tool_attr(),
@@ -149,6 +150,7 @@ impl ServerHandler for HoldedMcp {
             "list_contacts" => Self::list_contacts_tool_call(tcc).await,
             "get_contact" => Self::get_contact_tool_call(tcc).await,
             "create_contact" => Self::create_contact_tool_call(tcc).await,
+            "update_contact" => Self::update_contact_tool_call(tcc).await,
             "list_taxes" => Self::list_taxes_tool_call(tcc).await,
             "list_expenses_accounts" => Self::list_expenses_accounts_tool_call(tcc).await,
             "create_expenses_account" => Self::create_expenses_account_tool_call(tcc).await,
@@ -621,6 +623,95 @@ impl HoldedMcp {
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
     }
+
+    #[tool(
+        name = "update_contact",
+        description = "Update an existing contact's fields. Only the fields you provide will be updated (partial update). Use this to fix incorrect supplier data such as wrong country, address, NIF, or tax operation.",
+        vis = pub
+    )]
+    pub async fn update_contact(
+        &self,
+        #[tool(param)] params: UpdateContactParams,
+    ) -> String {
+        match self.update_contact_impl(&params).await {
+            Ok(json) => json,
+            Err(e) => serde_json::json!({ "error": e }).to_string(),
+        }
+    }
+
+    async fn update_contact_impl(
+        &self,
+        params: &UpdateContactParams,
+    ) -> Result<String, String> {
+        if params.contact_id.trim().is_empty() {
+            return Err("contact_id is required".to_string());
+        }
+
+        let has_any_field = params.name.is_some()
+            || params.code.is_some()
+            || params.address.is_some()
+            || params.city.is_some()
+            || params.postal_code.is_some()
+            || params.province.is_some()
+            || params.country.is_some()
+            || params.tax_operation.is_some()
+            || params.expenses_account_name.is_some();
+
+        if !has_any_field {
+            return Err("At least one field to update must be provided".to_string());
+        }
+
+        let has_address_field = params.address.is_some()
+            || params.city.is_some()
+            || params.postal_code.is_some()
+            || params.province.is_some()
+            || params.country.is_some();
+
+        let bill_address = if has_address_field {
+            Some(Address {
+                address: params.address.clone(),
+                city: params.city.clone(),
+                postal_code: params.postal_code.clone(),
+                province: params.province.clone(),
+                country: params.country.clone(),
+            })
+        } else {
+            None
+        };
+
+        let defaults = params
+            .expenses_account_name
+            .as_ref()
+            .map(|name| ContactDefaults {
+                expenses_account_name: Some(name.clone()),
+            });
+
+        let update = UpdateContact {
+            name: params.name.clone(),
+            code: params.code.clone(),
+            tax_operation: params.tax_operation.clone(),
+            bill_address,
+            defaults,
+        };
+
+        self.client
+            .update_contact(&params.contact_id, &update)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        // Read back for verification
+        let contact = self
+            .client
+            .get_contact(&params.contact_id)
+            .await
+            .map_err(|e| format!("Updated but failed to read back: {}", e))?;
+
+        Ok(serde_json::json!({
+            "updated": true,
+            "contact": contact,
+        })
+        .to_string())
+    }
 }
 
 // -- Escape Hatch: Reference Data --
@@ -932,7 +1023,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "update_document",
-        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Use this to fix broken invoices that were created with incorrect data.",
+        description = "Update an existing document's items, date, notes, or currency. ONLY works on un-approved (draft) documents. Cannot change the associated contact/supplier — if the wrong contact was assigned, delete and re-create the document. Use this to fix broken invoices that were created with incorrect data.",
         vis = pub
     )]
     pub async fn update_document(
@@ -1764,6 +1855,7 @@ mod tests {
         let _ = HoldedMcp::list_contacts_tool_attr();
         let _ = HoldedMcp::get_contact_tool_attr();
         let _ = HoldedMcp::create_contact_tool_attr();
+        let _ = HoldedMcp::update_contact_tool_attr();
         let _ = HoldedMcp::list_taxes_tool_attr();
         let _ = HoldedMcp::list_expenses_accounts_tool_attr();
         let _ = HoldedMcp::create_expenses_account_tool_attr();

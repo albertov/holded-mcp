@@ -2790,3 +2790,124 @@ async fn test_pay_document_failure_status() {
         result
     );
 }
+
+// -- update_contact tests --
+
+#[tokio::test]
+async fn test_update_contact_success() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // Mock PUT /contacts/{id}
+    Mock::given(method("PUT"))
+        .and(path("/api/invoicing/v1/contacts/contact-abc"))
+        .and(body_partial_json(json!({
+            "billAddress": {
+                "country": "Estonia",
+                "city": "Tallinn"
+            }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Updated",
+            "id": "contact-abc"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Mock GET /contacts/{id} for read-back verification
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/contacts/contact-abc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "contact-abc",
+            "name": "Skysales ltd",
+            "code": "ESN0531378H",
+            "type": "supplier",
+            "billAddress": {
+                "address": "Valge 13",
+                "city": "Tallinn",
+                "postalCode": "11415",
+                "province": "Harjumaa",
+                "country": "Estonia"
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Contacts cache: mock list endpoint so invalidation doesn't fail
+    mount_contacts_page1(&server, json!([]), 0).await;
+    mount_contacts_page2(&server, 0).await;
+
+    let result = mcp
+        .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
+            contact_id: "contact-abc".to_string(),
+            name: None,
+            code: None,
+            address: None,
+            city: Some("Tallinn".to_string()),
+            postal_code: None,
+            province: None,
+            country: Some("Estonia".to_string()),
+            tax_operation: None,
+            expenses_account_name: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("\"updated\":true"),
+        "should contain updated:true: {result}"
+    );
+    assert!(
+        result.contains("Estonia"),
+        "should contain updated country: {result}"
+    );
+    assert!(
+        result.contains("Skysales"),
+        "should contain contact name from read-back: {result}"
+    );
+    assert!(
+        !result.contains("\"error\""),
+        "should not contain error: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_update_contact_not_found() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // Mock PUT /contacts/{id} returning 404
+    Mock::given(method("PUT"))
+        .and(path("/api/invoicing/v1/contacts/nonexistent"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": 0,
+            "info": "Not found"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
+            contact_id: "nonexistent".to_string(),
+            name: Some("New Name".to_string()),
+            code: None,
+            address: None,
+            city: None,
+            postal_code: None,
+            province: None,
+            country: None,
+            tax_operation: None,
+            expenses_account_name: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("error"),
+        "should contain error for 404: {result}"
+    );
+}

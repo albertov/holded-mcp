@@ -42,6 +42,33 @@ pub struct CreateContactParams {
     pub expenses_account_name: Option<String>,
 }
 
+// -- Update Contact --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateContactParams {
+    pub contact_id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// NIF / tax ID
+    #[serde(default)]
+    pub code: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+    #[serde(default)]
+    pub postal_code: Option<String>,
+    #[serde(default)]
+    pub province: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub tax_operation: Option<String>,
+    #[serde(default)]
+    pub expenses_account_name: Option<String>,
+}
+
 // -- List Documents --
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]

@@ -122,15 +122,15 @@ pub struct Contact {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Address {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub city: Option<String>,
-    #[serde(rename = "postalCode", default)]
+    #[serde(rename = "postalCode", default, skip_serializing_if = "Option::is_none")]
     pub postal_code: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub province: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
 }
 
@@ -151,6 +151,21 @@ pub struct NewContact {
     pub bill_address: Option<Address>,
     #[serde(rename = "taxOperation", skip_serializing_if = "Option::is_none")]
     pub tax_operation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub defaults: Option<ContactDefaults>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateContact {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(rename = "taxOperation", skip_serializing_if = "Option::is_none")]
+    pub tax_operation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bill_address: Option<Address>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub defaults: Option<ContactDefaults>,
 }
