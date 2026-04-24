@@ -87,37 +87,44 @@ where
 
 // -- Contact --
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Contact {
-    #[serde(rename = "_id")]
+    #[serde(default)]
     pub id: Option<String>,
+    #[serde(default)]
     pub name: Option<String>,
-    #[serde(rename = "code")]
+    #[serde(rename = "code", default)]
     pub nif: Option<String>,
-    #[serde(rename = "billAddress")]
+    #[serde(rename = "billAddress", default)]
     pub bill_address: Option<Address>,
-    #[serde(rename = "taxOperation")]
+    #[serde(rename = "taxOperation", default)]
     pub tax_operation: Option<String>,
+    #[serde(default)]
     pub r#type: Option<String>,
+    #[serde(default)]
     pub defaults: Option<ContactDefaults>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct Address {
+    #[serde(default)]
     pub address: Option<String>,
+    #[serde(default)]
     pub city: Option<String>,
-    #[serde(rename = "postalCode")]
+    #[serde(rename = "postalCode", default)]
     pub postal_code: Option<String>,
+    #[serde(default)]
     pub province: Option<String>,
+    #[serde(default)]
     pub country: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct ContactDefaults {
-    #[serde(rename = "expensesAccountName")]
+    #[serde(rename = "expensesAccountName", default)]
     pub expenses_account_name: Option<String>,
 }
 
@@ -137,28 +144,30 @@ pub struct NewContact {
 
 // -- Tax --
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Tax {
+    #[serde(default)]
     pub key: Option<String>,
+    #[serde(default)]
     pub name: Option<String>,
     #[serde(default, deserialize_with = "option_string_or_number")]
     pub amount: Option<String>,
+    #[serde(default)]
     pub scope: Option<String>,
+    #[serde(default)]
     pub group: Option<String>,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default)]
     pub tax_type: Option<String>,
 }
 
 // -- Expenses Account --
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ExpensesAccount {
     pub id: String,
     pub name: String,
-    #[serde(rename = "desc")]
-    pub description: String,
     #[serde(rename = "accountNum")]
     pub account_number: i64,
 }
@@ -175,39 +184,45 @@ pub struct NewExpensesAccount {
 
 // -- Document --
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Document {
-    #[serde(rename = "_id")]
     pub id: String,
-    #[serde(rename = "invoiceNum")]
+    #[serde(rename = "docNumber")]
     pub invoice_num: String,
-    #[serde(rename = "contactId")]
+    #[serde(rename = "contact")]
     pub contact_id: String,
     pub date: i64,
-    #[serde(rename = "dueDate")]
+    #[serde(rename = "dueDate", default)]
     pub due_date: Option<i64>,
-    #[serde(rename = "numSerieId")]
+    #[serde(rename = "numSerieId", default)]
     pub num_serie_id: Option<String>,
     #[serde(default, deserialize_with = "option_string_or_number")]
     pub total: Option<String>,
+    #[serde(default)]
     pub status: Option<i64>,
+    #[serde(rename = "products")]
     pub items: Vec<DocumentItem>,
+    #[serde(rename = "contactName", default)]
+    pub contact_name: Option<String>,
+    #[serde(default)]
+    pub desc: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DocumentItem {
     pub name: String,
-    #[serde(rename = "subtotal", deserialize_with = "string_or_number")]
+    #[serde(rename = "price", deserialize_with = "string_or_number")]
     pub unit_price: String,
-    #[serde(deserialize_with = "string_or_number")]
+    #[serde(rename = "units", deserialize_with = "string_or_number")]
     pub qty: String,
+    #[serde(default)]
     pub taxes: Option<Vec<String>>,
-    #[serde(rename = "accountingAccountId")]
+    #[serde(rename = "account", default)]
     pub accounting_account_id: Option<String>,
     #[serde(
-        rename = "discountPercent",
+        rename = "discount",
         default,
         deserialize_with = "option_string_or_number"
     )]
@@ -278,24 +293,24 @@ pub struct SendDocument {
 
 // -- Numbering Series --
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct NumberingSeries {
-    #[serde(rename = "_id")]
     pub id: String,
-    pub name: String,
-    #[serde(rename = "format")]
-    pub format_pattern: String,
-    #[serde(rename = "lastUsed")]
-    pub last_used: i64,
-    #[serde(rename = "type")]
-    pub series_type: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(rename = "format", default)]
+    pub format_pattern: Option<String>,
+    #[serde(rename = "lastUsed", default)]
+    pub last_used: Option<i64>,
+    #[serde(rename = "type", default)]
+    pub series_type: Option<String>,
 }
 
 // -- Treasury --
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Treasury {
     pub id: String,
     pub name: String,
@@ -309,24 +324,29 @@ pub struct Treasury {
         deserialize_with = "option_string_or_number"
     )]
     pub account_number: Option<String>,
+    #[serde(default)]
     pub iban: Option<String>,
+    #[serde(default)]
     pub swift: Option<String>,
+    #[serde(default)]
     pub bank: Option<String>,
-    #[serde(rename = "bankname")]
+    #[serde(rename = "bankname", default)]
     pub bank_name: Option<String>,
 }
 
 // -- Payment --
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Payment {
-    pub id: String,
-    #[serde(rename = "documentId")]
-    pub document_id: String,
-    pub date: i64,
-    #[serde(rename = "amount", deserialize_with = "string_or_number")]
-    pub amount: String,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(rename = "documentId", default)]
+    pub document_id: Option<String>,
+    #[serde(default)]
+    pub date: Option<i64>,
+    #[serde(rename = "amount", default, deserialize_with = "option_string_or_number")]
+    pub amount: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -344,15 +364,15 @@ pub struct NewPayment {
 // -- Create Response --
 //
 // All Holded create endpoints return a small envelope:
-//   {"status": 1, "id": "...", "invoiceNum": "..."}
-// Note: "id" (no underscore), unlike GET/list which returns "_id".
+//   {"status": 1, "id": "..."}
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateResponse {
     pub id: String,
+    #[serde(default)]
     pub status: Option<i64>,
-    #[serde(rename = "invoiceNum")]
+    #[serde(rename = "invoiceNum", default)]
     pub invoice_num: Option<String>,
 }
 
@@ -371,11 +391,13 @@ pub struct UpdateDocument {
     pub description: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateResponse {
     pub id: String,
+    #[serde(default)]
     pub status: Option<i64>,
+    #[serde(default)]
     pub info: Option<String>,
 }
 
@@ -458,24 +480,24 @@ mod tests {
         assert_eq!(resp.invoice_num.as_deref(), Some("P-001"));
     }
 
-    /// Contact entity uses _id only (GET/list responses).
+    /// Contact entity uses "id" (GET/list responses).
     #[test]
     fn contact_deserializes_get_response() {
-        let json = r#"{"_id": "xyz789", "name": "Test", "code": "NIF123"}"#;
+        let json = r#"{"id": "xyz789", "name": "Test", "code": "NIF123"}"#;
         let contact: Contact = serde_json::from_str(json).expect("should deserialize get response");
         assert_eq!(contact.id.as_deref(), Some("xyz789"));
         assert_eq!(contact.name.as_deref(), Some("Test"));
         assert_eq!(contact.nif.as_deref(), Some("NIF123"));
     }
 
-    /// Document entity uses _id only (GET/list responses).
+    /// Document entity uses "id", "docNumber", "contact", "products".
     #[test]
     fn document_deserializes_get_response() {
-        let json =
-            r#"{"_id": "doc789", "invoiceNum": "P-002", "contactId": "c1", "date": 1700000000}"#;
+        let json = r#"{"id": "doc789", "docNumber": "P-002", "contact": "c1", "date": 1700000000, "products": []}"#;
         let doc: Document = serde_json::from_str(json).expect("should deserialize get response");
         assert_eq!(doc.id, "doc789");
         assert_eq!(doc.invoice_num, "P-002");
+        assert_eq!(doc.contact_id, "c1");
     }
 
     /// Bug 2: Holded API returns numeric total (41.849999999999994) where
@@ -483,10 +505,11 @@ mod tests {
     #[test]
     fn document_deserializes_numeric_total() {
         let json = r#"{
-            "_id": "doc001",
-            "invoiceNum": "P-100",
-            "contactId": "c1",
+            "id": "doc001",
+            "docNumber": "P-100",
+            "contact": "c1",
             "date": 1700000000,
+            "products": [],
             "total": 41.849999999999994
         }"#;
         let doc: Document =
@@ -498,10 +521,11 @@ mod tests {
     #[test]
     fn document_deserializes_string_total() {
         let json = r#"{
-            "_id": "doc002",
-            "invoiceNum": "P-101",
-            "contactId": "c1",
+            "id": "doc002",
+            "docNumber": "P-101",
+            "contact": "c1",
             "date": 1700000000,
+            "products": [],
             "total": "100.50"
         }"#;
         let doc: Document = serde_json::from_str(json).expect("string total should still work");
@@ -512,10 +536,11 @@ mod tests {
     #[test]
     fn document_deserializes_null_total() {
         let json = r#"{
-            "_id": "doc003",
-            "invoiceNum": "P-102",
-            "contactId": "c1",
+            "id": "doc003",
+            "docNumber": "P-102",
+            "contact": "c1",
             "date": 1700000000,
+            "products": [],
             "total": null
         }"#;
         let doc: Document =
@@ -529,7 +554,19 @@ mod tests {
         let json = r#"{"id": "pay001", "documentId": "doc1", "date": 1700000000, "amount": 41.86}"#;
         let payment: Payment =
             serde_json::from_str(json).expect("numeric amount should deserialize to string");
-        assert_eq!(payment.amount, "41.86");
+        assert_eq!(payment.amount.as_deref(), Some("41.86"));
+    }
+
+    /// Payment with empty/missing fields (Bug 3: silent failure detection).
+    #[test]
+    fn payment_deserializes_empty_response() {
+        let json = r#"{}"#;
+        let payment: Payment =
+            serde_json::from_str(json).expect("empty payment should deserialize with Nones");
+        assert_eq!(payment.id, None);
+        assert_eq!(payment.document_id, None);
+        assert_eq!(payment.date, None);
+        assert_eq!(payment.amount, None);
     }
 
     /// Treasury: real API shape (id not _id, balance as number, accountNumber as number)
@@ -554,7 +591,7 @@ mod tests {
         assert_eq!(t.swift, None);
     }
 
-    /// ExpensesAccount: real API shape (id not _id, accountNum as number, no desc)
+    /// ExpensesAccount: real API shape (no desc field in API)
     #[test]
     fn expenses_account_deserializes_real_api_shape() {
         let json = r##"{
@@ -567,5 +604,26 @@ mod tests {
         assert_eq!(a.id, "ea1");
         assert_eq!(a.name, "Arrendamientos y cánones");
         assert_eq!(a.account_number, 621);
+    }
+
+    /// Document items use API field names: price, units, account, discount
+    #[test]
+    fn document_item_deserializes_real_api_shape() {
+        let json = r#"{
+            "name": "Consultoría",
+            "price": 100.50,
+            "units": 2,
+            "taxes": ["p_iva_21"],
+            "account": "ea1",
+            "discount": 10
+        }"#;
+        let item: DocumentItem =
+            serde_json::from_str(json).expect("should match real API shape");
+        assert_eq!(item.name, "Consultoría");
+        assert_eq!(item.unit_price, "100.5");
+        assert_eq!(item.qty, "2");
+        assert_eq!(item.taxes.as_deref(), Some(&["p_iva_21".to_string()][..]));
+        assert_eq!(item.accounting_account_id.as_deref(), Some("ea1"));
+        assert_eq!(item.discount_percent.as_deref(), Some("10"));
     }
 }

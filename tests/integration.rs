@@ -235,7 +235,7 @@ async fn test_cache() {
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
-                "_id": "tax1",
+                "id": "tax1",
                 "key": "p_iva_21",
                 "name": "IVA 21%",
                 "amount": "21",
@@ -302,7 +302,7 @@ async fn test_finish_invoice_existing_contact() {
         &server,
         json!([
             {
-                "_id": "contact123",
+                "id": "contact123",
                 "name": "Test Supplier",
                 "code": "ES12345678",
                 "type": "supplier"
@@ -337,12 +337,12 @@ async fn test_finish_invoice_existing_contact() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc123"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc123",
-            "invoiceNum": "P-0001",
-            "contactId": "contact123",
+            "id": "doc123",
+            "docNumber": "P-0001",
+            "contact": "contact123",
             "date": 1700000000,
             "total": 100.0,
-            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Test item", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -440,12 +440,12 @@ async fn test_finish_invoice_new_contact() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc456"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc456",
-            "invoiceNum": "P-0002",
-            "contactId": "new-contact-123",
+            "id": "doc456",
+            "docNumber": "P-0002",
+            "contact": "new-contact-123",
             "date": 1700000000,
             "total": 100.0,
-            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Test item", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -546,12 +546,12 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-fallback"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-fallback",
-            "invoiceNum": "P-FALL",
-            "contactId": "fallback-contact",
+            "id": "doc-fallback",
+            "docNumber": "P-FALL",
+            "contact": "fallback-contact",
             "date": 1700000000,
             "total": 100.0,
-            "items": [{"name": "Test", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Test", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -652,12 +652,12 @@ async fn test_finish_invoice_partial_failure() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-err"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-err",
-            "invoiceNum": "P-0003",
-            "contactId": "contact-err",
+            "id": "doc-err",
+            "docNumber": "P-0003",
+            "contact": "contact-err",
             "date": 1700000000,
             "total": 100.0,
-            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Test item", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -741,7 +741,7 @@ async fn test_finish_invoice_numbering_series() {
         .and(path("/api/invoicing/v1/numberingseries/purchase"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
-                "_id": "series123",
+                "id": "series123",
                 "name": "Factura Compra",
                 "format": "P-{num}",
                 "lastUsed": 100,
@@ -771,12 +771,12 @@ async fn test_finish_invoice_numbering_series() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-series"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-series",
-            "invoiceNum": "P-0101",
-            "contactId": "contact-series",
+            "id": "doc-series",
+            "docNumber": "P-0101",
+            "contact": "contact-series",
             "date": 1700000000,
             "total": 100.0,
-            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Test item", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -873,7 +873,7 @@ async fn test_find_or_create_supplier_existing() {
         &server,
         json!([
             {
-                "_id": "existing-123",
+                "id": "existing-123",
                 "name": "Existing Supplier",
                 "code": "ES11111111",
                 "type": "supplier"
@@ -999,7 +999,7 @@ async fn test_find_or_create_supplier_name_fallback() {
         &server,
         json!([
             {
-                "_id": "name-match-456",
+                "id": "name-match-456",
                 "name": "Canal de Isabel II",
                 "code": "DIFFERENT-NIF",
                 "type": "supplier"
@@ -1166,12 +1166,12 @@ async fn test_field_mappings() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-map"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-map",
-            "invoiceNum": "P-0004",
-            "contactId": "contact-map",
+            "id": "doc-map",
+            "docNumber": "P-0004",
+            "contact": "contact-map",
             "date": 1700000000,
             "total": 100.0,
-            "items": [{"name": "Service A", "subtotal": 50.0, "qty": 2}]
+            "products": [{"name": "Service A", "price": 50.0, "units": 2}]
         })))
         .expect(1)
         .mount(&server)
@@ -1292,7 +1292,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
         .and(path("/api/invoicing/v1/numberingseries/purchase"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
-                "_id": "series-real",
+                "id": "series-real",
                 "name": "Real Series",
                 "format": "P-{num}",
                 "lastUsed": 10,
@@ -1427,12 +1427,12 @@ async fn test_finish_invoice_purchaserefund() {
             "/api/invoicing/v1/documents/purchaserefund/doc-refund",
         ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-refund",
-            "invoiceNum": "PR-0001",
-            "contactId": "contact-refund",
+            "id": "doc-refund",
+            "docNumber": "PR-0001",
+            "contact": "contact-refund",
             "date": 1700000000,
             "total": 50.0,
-            "items": [{"name": "Refund item", "subtotal": 50.0, "qty": 1}]
+            "products": [{"name": "Refund item", "price": 50.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -1682,7 +1682,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
-                "_id": "t1",
+                "id": "t1",
                 "key": "p_iva_21",
                 "name": "IVA 21%",
                 "amount": "21",
@@ -1715,12 +1715,12 @@ async fn test_finish_invoice_comma_decimal_normalization() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-comma"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-comma",
-            "invoiceNum": "P-COMMA",
-            "contactId": "c1",
+            "id": "doc-comma",
+            "docNumber": "P-COMMA",
+            "contact": "c1",
             "date": 1700000000,
             "total": 36.99,
-            "items": [{"name": "Test item", "subtotal": 30.57, "qty": 1}]
+            "products": [{"name": "Test item", "price": 30.57, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -1795,7 +1795,7 @@ async fn test_finish_invoice_verification_mismatch() {
         &server,
         json!([
             {
-                "_id": "contact-ver",
+                "id": "contact-ver",
                 "name": "Verification Supplier",
                 "code": "ES44444444",
                 "type": "supplier"
@@ -1809,7 +1809,7 @@ async fn test_finish_invoice_verification_mismatch() {
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
-                "_id": "t1",
+                "id": "t1",
                 "key": "p_iva_21",
                 "name": "IVA 21%",
                 "amount": "21",
@@ -1839,8 +1839,10 @@ async fn test_finish_invoice_verification_mismatch() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-bad"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-bad",
-            "items": [],
+            "id": "doc-bad",
+            "docNumber": "",
+            "contact": "",
+            "products": [],
             "total": "0",
             "date": 1700000000
         })))
@@ -1938,12 +1940,12 @@ async fn test_finish_invoice_contact_created_true() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-cc"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-cc",
-            "invoiceNum": "P-CC",
-            "contactId": "new-contact-cc",
+            "id": "doc-cc",
+            "docNumber": "P-CC",
+            "contact": "new-contact-cc",
             "date": 1700000000,
             "total": 100.0,
-            "items": [{"name": "Item", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Item", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -2006,8 +2008,10 @@ async fn test_get_document_empty_shell_warning() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-empty"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-empty",
-            "items": [],
+            "id": "doc-empty",
+            "docNumber": "",
+            "contact": "",
+            "products": [],
             "total": "0",
             "date": 1700000000
         })))
@@ -2043,12 +2047,12 @@ async fn test_get_document_no_warning_for_valid() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-valid"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-valid",
-            "invoiceNum": "P-VALID",
-            "contactId": "c1",
+            "id": "doc-valid",
+            "docNumber": "P-VALID",
+            "contact": "c1",
             "date": 1700000000,
             "total": 121.0,
-            "items": [{"name": "Service", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Service", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -2078,13 +2082,13 @@ async fn test_update_document_rejects_approved() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-approved"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-approved",
-            "invoiceNum": "P-APP",
-            "contactId": "c1",
+            "id": "doc-approved",
+            "docNumber": "P-APP",
+            "contact": "c1",
             "date": 1700000000,
             "status": 1,
             "total": 100.0,
-            "items": [{"name": "Item", "subtotal": 100.0, "qty": 1}]
+            "products": [{"name": "Item", "price": 100.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -2127,13 +2131,13 @@ async fn test_update_document_success() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-draft"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-draft",
-            "invoiceNum": "P-DRAFT",
-            "contactId": "c1",
+            "id": "doc-draft",
+            "docNumber": "P-DRAFT",
+            "contact": "c1",
             "date": 1700000000,
             "status": 0,
             "total": 50.0,
-            "items": [{"name": "Old item", "subtotal": 50.0, "qty": 1}]
+            "products": [{"name": "Old item", "price": 50.0, "units": 1}]
         })))
         .up_to_n_times(1)
         .expect(1)
@@ -2144,7 +2148,7 @@ async fn test_update_document_success() {
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
             {
-                "_id": "t1",
+                "id": "t1",
                 "key": "p_iva_21",
                 "name": "IVA 21%",
                 "amount": "21",
@@ -2172,13 +2176,13 @@ async fn test_update_document_success() {
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/documents/purchase/doc-draft"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "_id": "doc-draft",
-            "invoiceNum": "P-DRAFT",
-            "contactId": "c1",
+            "id": "doc-draft",
+            "docNumber": "P-DRAFT",
+            "contact": "c1",
             "date": 1700000000,
             "status": 0,
             "total": 242.0,
-            "items": [{"name": "New item", "subtotal": 200.0, "qty": 1}]
+            "products": [{"name": "New item", "price": 200.0, "units": 1}]
         })))
         .expect(1)
         .mount(&server)

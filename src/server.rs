@@ -1018,8 +1018,18 @@ impl HoldedMcp {
         match self.client.pay_document(&payment).await {
             Ok(p) => {
                 // Bug 3: Holded returns an empty payment object for invalid treasury IDs
-                // instead of an error. Detect this and surface a clear error.
-                if p.amount.is_empty() || p.date == 0 || p.document_id.is_empty() {
+                // instead of an error.  Fields may be absent (None) or present but
+                // empty/zero.  Detect both cases and surface a clear error.
+                let payment_empty = p
+                    .amount
+                    .as_deref()
+                    .is_none_or(|a| a.is_empty())
+                    || p.date.is_none_or(|d| d == 0)
+                    || p
+                        .document_id
+                        .as_deref()
+                        .is_none_or(|d| d.is_empty());
+                if payment_empty {
                     Err("Payment failed: the API returned an empty payment object. \
                          This usually means the treasury ID is invalid. \
                          Use list_treasuries to find valid treasury IDs."
@@ -1320,7 +1330,7 @@ async fn resolve_numbering_series(
     // Try case-insensitive name match
     if let Some(s) = series_list
         .iter()
-        .find(|s| s.name.eq_ignore_ascii_case(series))
+        .find(|s| s.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(series)))
     {
         return Ok(Some(s.id.clone()));
     }
@@ -1330,7 +1340,7 @@ async fn resolve_numbering_series(
         series,
         series_list
             .iter()
-            .map(|s| s.name.as_str())
+            .filter_map(|s| s.name.as_deref())
             .collect::<Vec<_>>()
             .join(", ")
     ))
@@ -1516,7 +1526,6 @@ mod tests {
         let accounts = [crate::holded::types::ExpensesAccount {
             id: "id1".to_string(),
             name: "Services".to_string(),
-            description: "Service expenses".to_string(),
             account_number: 600,
         }];
         // Note: resolve_expenses_account is async, so we test the logic inline
@@ -1531,7 +1540,6 @@ mod tests {
         let accounts = [crate::holded::types::ExpensesAccount {
             id: "id1".to_string(),
             name: "Services".to_string(),
-            description: "Service expenses".to_string(),
             account_number: 600,
         }];
         let found = accounts.iter().find(|a| a.account_number == 600);

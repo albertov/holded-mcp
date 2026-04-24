@@ -224,16 +224,16 @@ impl HoldedClient {
         let mut builder = self.inner.get(&url).header("key", &self.api_key);
 
         if let Some(ts) = params.date_from {
-            builder = builder.query(&[("dateFrom", &ts.to_string())]);
+            builder = builder.query(&[("starttmp", &ts.to_string())]);
         }
         if let Some(ts) = params.date_to {
-            builder = builder.query(&[("dateTo", &ts.to_string())]);
+            builder = builder.query(&[("endtmp", &ts.to_string())]);
         }
         if let Some(paid) = params.paid {
             builder = builder.query(&[("paid", &paid.to_string())]);
         }
         if let Some(ref contact_id) = params.contact_id {
-            builder = builder.query(&[("contactId", contact_id)]);
+            builder = builder.query(&[("contactid", contact_id)]);
         }
         if let Some(page) = params.page {
             builder = builder.query(&[("page", &page.to_string())]);
@@ -446,7 +446,20 @@ impl HoldedClient {
 
         let url = format!("{}/numberingseries/{}", self.invoicing_base, doc_type);
         let builder = self.inner.get(&url).header("key", &self.api_key);
-        let result: Vec<NumberingSeries> = self.execute(builder).await?;
+        // The API returns an object (not an array) when there are no
+        // numbering series for the given doc type.  Deserialize to Value
+        // first so we can handle both shapes.
+        let raw: serde_json::Value = self.execute(builder).await?;
+        let result: Vec<NumberingSeries> = if raw.is_array() {
+            serde_json::from_value(raw)?
+        } else {
+            tracing::warn!(
+                doc_type,
+                response = %raw,
+                "numberingseries endpoint returned non-array; treating as empty"
+            );
+            Vec::new()
+        };
 
         self.cache
             .lock()
