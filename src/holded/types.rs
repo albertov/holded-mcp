@@ -471,8 +471,7 @@ mod tests {
             "date": 1700000000,
             "total": "100.50"
         }"#;
-        let doc: Document =
-            serde_json::from_str(json).expect("string total should still work");
+        let doc: Document = serde_json::from_str(json).expect("string total should still work");
         assert_eq!(doc.total.as_deref(), Some("100.50"));
     }
 
