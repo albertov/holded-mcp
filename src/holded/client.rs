@@ -423,7 +423,7 @@ impl HoldedClient {
     // -- Treasuries & Payments --
 
     pub async fn list_treasuries(&self) -> Result<Vec<Treasury>, HoldedError> {
-        let url = format!("{}/treasuries", self.invoicing_base);
+        let url = format!("{}/treasury", self.invoicing_base);
         let builder = self.inner.get(&url).header("key", &self.api_key);
         self.execute(builder).await
     }

@@ -1528,7 +1528,7 @@ async fn test_empty_body_returns_clear_error() {
     let mcp = HoldedMcp::new(client);
 
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/treasuries"))
+        .and(path("/api/invoicing/v1/treasury"))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(Vec::new()))
         .expect(1)
         .mount(&server)
