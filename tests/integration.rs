@@ -1532,3 +1532,45 @@ async fn test_empty_body_returns_clear_error() {
         result
     );
 }
+
+// Bug 3: Silent payment failure should be detected and reported as error
+#[tokio::test]
+async fn test_pay_document_silent_failure() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // Holded returns a payment object with empty fields for invalid treasury IDs
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/payments"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "69eab1e85570ac8dc600ba6e",
+            "amount": "",
+            "date": 0,
+            "documentId": ""
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .pay_document(holded_mcp::tools::escape_hatch::PayDocumentParams {
+            document_id: "doc123".to_string(),
+            date: "2026-01-15".to_string(),
+            amount: "41.86".to_string(),
+            treasury_id: "invalid-treasury".to_string(),
+            description: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("error"),
+        "silent failure should be detected as error, got: {}",
+        result
+    );
+    assert!(
+        result.contains("treasury"),
+        "error should mention treasury, got: {}",
+        result
+    );
+}
