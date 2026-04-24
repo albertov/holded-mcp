@@ -140,7 +140,10 @@ impl HoldedClient {
         self.execute(builder).await
     }
 
-    pub async fn create_contact(&self, contact: &NewContact) -> Result<Contact, HoldedError> {
+    pub async fn create_contact(
+        &self,
+        contact: &NewContact,
+    ) -> Result<CreateResponse, HoldedError> {
         let url = format!("{}/contacts", self.invoicing_base);
         let builder = self
             .inner
@@ -148,7 +151,7 @@ impl HoldedClient {
             .header("key", &self.api_key)
             .header("Content-Type", "application/json")
             .body(serde_json::to_string(contact)?);
-        let result: Contact = self.execute(builder).await?;
+        let result: CreateResponse = self.execute(builder).await?;
         self.invalidate_cache(CacheKind::Contacts).await;
         Ok(result)
     }
@@ -243,7 +246,7 @@ impl HoldedClient {
         &self,
         doc_type: &str,
         document: &NewDocument,
-    ) -> Result<Document, HoldedError> {
+    ) -> Result<CreateResponse, HoldedError> {
         let url = format!("{}/documents/{}", self.invoicing_base, doc_type);
         let builder = self
             .inner
@@ -371,7 +374,7 @@ impl HoldedClient {
     pub async fn create_expenses_account(
         &self,
         account: &NewExpensesAccount,
-    ) -> Result<ExpensesAccount, HoldedError> {
+    ) -> Result<CreateResponse, HoldedError> {
         let url = format!("{}/expensesaccounts", self.invoicing_base);
         let builder = self
             .inner
@@ -379,7 +382,7 @@ impl HoldedClient {
             .header("key", &self.api_key)
             .header("Content-Type", "application/json")
             .body(serde_json::to_string(account)?);
-        let result: ExpensesAccount = self.execute(builder).await?;
+        let result: CreateResponse = self.execute(builder).await?;
         self.invalidate_cache(CacheKind::ExpensesAccounts).await;
         Ok(result)
     }

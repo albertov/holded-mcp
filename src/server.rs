@@ -13,7 +13,7 @@ use rmcp::{RoleServer, ServerHandler, tool};
 use crate::date::IsoDate;
 use crate::holded::client::HoldedClient;
 use crate::holded::types::{
-    Address, Contact, ContactDefaults, NewContact, NewDocument, NewDocumentItem,
+    Address, ContactDefaults, NewContact, NewDocument, NewDocumentItem,
     NewExpensesAccount, NewPayment, SendDocument, Tax,
 };
 use crate::tools::composite::{FinishInvoiceParams, PendingUpload};
@@ -297,7 +297,7 @@ impl HoldedMcp {
         }
 
         // Resolve contact
-        let contact = resolve_or_create_contact(&self.client, &params.doc_type, params).await?;
+        let contact_id = resolve_or_create_contact(&self.client, &params.doc_type, params).await?;
 
         // Resolve taxes and build line items
         let items = resolve_line_items(
@@ -332,7 +332,7 @@ impl HoldedMcp {
         };
 
         let new_doc = NewDocument {
-            contact_id: contact.id.clone().unwrap_or_default(),
+            contact_id: contact_id.clone(),
             contact_code: params.contact_nif.clone(),
             contact_name: Some(params.contact_name.clone()),
             date: date_ts,
@@ -380,10 +380,13 @@ impl HoldedMcp {
         let email_sent = if let Some(ref email) = params.send_email {
             let send_doc = SendDocument {
                 emails: vec![email.clone()],
-                subject: Some(format!("Invoice {}", doc.invoice_num)),
+                subject: Some(format!(
+                    "Invoice {}",
+                    doc.invoice_num.as_deref().unwrap_or("")
+                )),
                 message: Some(format!(
                     "Please find attached document {}.",
-                    doc.invoice_num
+                    doc.invoice_num.as_deref().unwrap_or("")
                 )),
             };
             match self
@@ -406,9 +409,9 @@ impl HoldedMcp {
 
         Ok(serde_json::json!({
             "doc_id": doc.id,
-            "invoice_num": doc.invoice_num,
+            "invoice_num": doc.invoice_num.unwrap_or_default(),
             "supplier_invoice_num": if is_purchase_side(&params.doc_type) { params.supplier_invoice_num.clone() } else { None::<String> },
-            "contact_id": contact.id,
+            "contact_id": contact_id,
             "contact_created": false,
             "total": total,
             "email_sent": email_sent,
@@ -437,8 +440,14 @@ impl HoldedMcp {
             None => self.client.search_contact_by_name(&params.name).await,
         };
 
-        let (contact, is_new) = match contact {
-            Some(c) => (c, false),
+        match contact {
+            Some(c) => Ok(serde_json::json!({
+                "id": c.id,
+                "name": c.name,
+                "code": c.nif,
+                "is_new": false,
+            })
+            .to_string()),
             None => {
                 let new_contact = NewContact {
                     r#type: "supplier".to_string(),
@@ -466,25 +475,16 @@ impl HoldedMcp {
                 self.client
                     .invalidate_cache(crate::holded::client::CacheKind::Contacts)
                     .await;
-                (created, true)
+                // Use input params for name/code since create response is minimal
+                Ok(serde_json::json!({
+                    "id": created.id,
+                    "name": params.name,
+                    "code": params.nif,
+                    "is_new": true,
+                })
+                .to_string())
             }
-        };
-
-        // When creating a new contact, the API may return minimal data (just _id).
-        // Use the input params we already have for name/code.
-        let (name, code) = if is_new {
-            (Some(params.name.clone()), Some(params.nif.clone()))
-        } else {
-            (contact.name, contact.nif)
-        };
-
-        Ok(serde_json::json!({
-            "id": contact.id,
-            "name": name,
-            "code": code,
-            "is_new": is_new,
-        })
-        .to_string())
+        }
     }
 }
 
@@ -745,11 +745,12 @@ fn contact_type_for_doc(doc_type: &str) -> &str {
     }
 }
 
+/// Returns the contact ID (existing or newly created).
 async fn resolve_or_create_contact(
     client: &HoldedClient,
     doc_type: &str,
     params: &FinishInvoiceParams,
-) -> Result<Contact, String> {
+) -> Result<String, String> {
     let existing = if let Some(ref nif) = params.contact_nif {
         client.search_contact_by_nif(nif).await
     } else {
@@ -761,7 +762,7 @@ async fn resolve_or_create_contact(
     };
 
     if let Some(c) = existing {
-        return Ok(c);
+        return Ok(c.id.unwrap_or_default());
     }
 
     let ct = contact_type_for_doc(doc_type);
@@ -787,7 +788,7 @@ async fn resolve_or_create_contact(
     client
         .invalidate_cache(crate::holded::client::CacheKind::Contacts)
         .await;
-    Ok(created)
+    Ok(created.id)
 }
 
 async fn resolve_line_items(

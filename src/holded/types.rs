@@ -90,7 +90,7 @@ where
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Contact {
-    #[serde(rename = "_id", alias = "id")]
+    #[serde(rename = "_id")]
     pub id: Option<String>,
     pub name: Option<String>,
     #[serde(rename = "code")]
@@ -179,7 +179,7 @@ pub struct NewExpensesAccount {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Document {
-    #[serde(rename = "_id", alias = "id")]
+    #[serde(rename = "_id")]
     pub id: String,
     #[serde(rename = "invoiceNum")]
     pub invoice_num: String,
@@ -319,7 +319,6 @@ pub struct Treasury {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Payment {
-    #[serde(rename = "_id", alias = "id")]
     pub id: String,
     #[serde(rename = "documentId")]
     pub document_id: String,
@@ -338,6 +337,21 @@ pub struct NewPayment {
     pub treasury: String,
     #[serde(rename = "desc", skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+}
+
+// -- Create Response --
+//
+// All Holded create endpoints return a small envelope:
+//   {"status": 1, "id": "...", "invoiceNum": "..."}
+// Note: "id" (no underscore), unlike GET/list which returns "_id".
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CreateResponse {
+    pub id: String,
+    pub status: Option<i64>,
+    #[serde(rename = "invoiceNum")]
+    pub invoice_num: Option<String>,
 }
 
 #[cfg(test)]
@@ -390,22 +404,28 @@ mod tests {
         assert_eq!(tax.tax_type, None);
     }
 
-    /// The Holded Create Contact API returns {"status":1, "info":"Created", "id":"..."}
-    /// with "id" (no underscore), unlike GET/list which returns "_id".
-    /// Contact must deserialize from both.
+    /// CreateResponse handles the envelope from all create endpoints.
     #[test]
-    fn contact_deserializes_create_response() {
+    fn create_response_from_contact_create() {
         let json = r#"{"status": 1, "info": "Created", "id": "abc123"}"#;
-        let contact: Contact =
+        let resp: CreateResponse =
             serde_json::from_str(json).expect("should deserialize create response");
-        assert_eq!(
-            contact.id.as_deref(),
-            Some("abc123"),
-            "id field must deserialize from 'id' (no underscore) in create responses"
-        );
+        assert_eq!(resp.id, "abc123");
+        assert_eq!(resp.status, Some(1));
+        assert_eq!(resp.invoice_num, None);
     }
 
-    /// GET/list responses use "_id" — must still work.
+    #[test]
+    fn create_response_from_document_create() {
+        let json = r#"{"status": 1, "id": "doc456", "invoiceNum": "P-001"}"#;
+        let resp: CreateResponse =
+            serde_json::from_str(json).expect("should deserialize create response");
+        assert_eq!(resp.id, "doc456");
+        assert_eq!(resp.status, Some(1));
+        assert_eq!(resp.invoice_num.as_deref(), Some("P-001"));
+    }
+
+    /// Contact entity uses _id only (GET/list responses).
     #[test]
     fn contact_deserializes_get_response() {
         let json = r#"{"_id": "xyz789", "name": "Test", "code": "NIF123"}"#;
@@ -415,20 +435,7 @@ mod tests {
         assert_eq!(contact.nif.as_deref(), Some("NIF123"));
     }
 
-    /// The Holded Create Document API returns {"status":1, "id":"...", "invoiceNum":"..."}
-    /// with "id" (no underscore), unlike GET/list which returns "_id".
-    #[test]
-    fn document_deserializes_create_response() {
-        let json = r#"{"status": 1, "id": "doc456", "invoiceNum": "P-001"}"#;
-        let doc: Document = serde_json::from_str(json).expect("should deserialize create response");
-        assert_eq!(
-            doc.id, "doc456",
-            "id field must deserialize from 'id' (no underscore) in create responses"
-        );
-        assert_eq!(doc.invoice_num, "P-001");
-    }
-
-    /// GET/list responses use "_id" — must still work.
+    /// Document entity uses _id only (GET/list responses).
     #[test]
     fn document_deserializes_get_response() {
         let json =
@@ -487,7 +494,7 @@ mod tests {
     /// Payment amount can come back as a number from the API.
     #[test]
     fn payment_deserializes_numeric_amount() {
-        let json = r#"{"_id": "pay001", "documentId": "doc1", "date": 1700000000, "amount": 41.86}"#;
+        let json = r#"{"id": "pay001", "documentId": "doc1", "date": 1700000000, "amount": 41.86}"#;
         let payment: Payment =
             serde_json::from_str(json).expect("numeric amount should deserialize to string");
         assert_eq!(payment.amount, "41.86");
