@@ -217,6 +217,22 @@ impl ServerHandler for HoldedMcp {
                             ),
                             required: Some(true),
                         },
+                        rmcp::model::PromptArgument {
+                            name: "interactive".into(),
+                            description: Some(
+                                "If false, log discrepancies to report_file instead of pausing for confirmation. Default: true"
+                                    .into(),
+                            ),
+                            required: Some(false),
+                        },
+                        rmcp::model::PromptArgument {
+                            name: "report_file".into(),
+                            description: Some(
+                                "File path to write discrepancy report in non-interactive mode. Default: /tmp/review-loop-report.md"
+                                    .into(),
+                            ),
+                            required: Some(false),
+                        },
                     ]),
                 },
             ],
@@ -290,9 +306,40 @@ impl ServerHandler for HoldedMcp {
                         )
                     })?;
 
+                let interactive = request
+                    .arguments
+                    .as_ref()
+                    .and_then(|args| args.get("interactive"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("true");
+                let interactive = !matches!(interactive, "false" | "no" | "0");
+
+                let report_file = request
+                    .arguments
+                    .as_ref()
+                    .and_then(|args| args.get("report_file"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("/tmp/review-loop-report.md");
+
+                let (interactive_label, mode_instructions) = if interactive {
+                    (
+                        "Interactive",
+                        "When discrepancies are found, **pause and present a report** to the user. Wait for confirmation before applying any fixes.",
+                    )
+                } else {
+                    (
+                        "Non-interactive",
+                        &*format!(
+                            "When discrepancies are found, **append them to the report file** (`{report_file}`) and continue to the next document. Do NOT pause for user input. Do NOT apply fixes."),
+                    )
+                };
+
                 let prompt_text = REVIEW_LOOP_PROMPT
                     .replace("${DATE_FROM}", date_from)
-                    .replace("${DATE_TO}", date_to);
+                    .replace("${DATE_TO}", date_to)
+                    .replace("${INTERACTIVE_LABEL}", interactive_label)
+                    .replace("${MODE_INSTRUCTIONS}", mode_instructions)
+                    .replace("${REPORT_FILE}", report_file);
 
                 Ok(GetPromptResult {
                     description: Some(

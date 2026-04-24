@@ -394,7 +394,7 @@ async fn test_review_loop_prompt_listed_and_returns_content() {
 
     assert!(!result.messages.is_empty(), "Expected at least one message");
 
-    // Check that dates were substituted
+    // Check that dates were substituted and defaults to interactive mode
     if let rmcp::model::PromptMessageContent::Text { text } = &result.messages[0].content {
         assert!(
             text.contains("2026-01-01"),
@@ -411,6 +411,14 @@ async fn test_review_loop_prompt_listed_and_returns_content() {
         assert!(
             !text.contains("${DATE_TO}"),
             "DATE_TO placeholder should have been replaced"
+        );
+        assert!(
+            text.contains("## Mode: Interactive"),
+            "Default mode should be Interactive"
+        );
+        assert!(
+            text.contains("pause and present a report"),
+            "Interactive mode should instruct to pause"
         );
         assert!(
             text.contains("review_document"),
@@ -496,6 +504,120 @@ async fn test_review_loop_prompt_requires_date_to() {
     assert!(
         result.is_err(),
         "Should fail without required date_to argument"
+    );
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_review_loop_non_interactive_mode() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    let params = GetPromptRequestParam {
+        name: "review_loop".to_string(),
+        arguments: Some(
+            serde_json::json!({
+                "date_from": "2026-01-01",
+                "date_to": "2026-03-31",
+                "interactive": "false",
+                "report_file": "/tmp/my-review.md"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ),
+    };
+
+    let result = running
+        .get_prompt(params)
+        .await
+        .expect("get_prompt should succeed");
+
+    if let rmcp::model::PromptMessageContent::Text { text } = &result.messages[0].content {
+        assert!(
+            text.contains("## Mode: Non-interactive"),
+            "Should be in non-interactive mode"
+        );
+        assert!(
+            text.contains("/tmp/my-review.md"),
+            "Report file path should be substituted"
+        );
+        assert!(
+            text.contains("Do NOT pause"),
+            "Non-interactive mode should instruct not to pause"
+        );
+        assert!(
+            text.contains("Do NOT apply fixes"),
+            "Non-interactive mode should instruct not to apply fixes"
+        );
+        assert!(
+            !text.contains("${REPORT_FILE}"),
+            "REPORT_FILE placeholder should have been replaced"
+        );
+        assert!(
+            !text.contains("${INTERACTIVE_LABEL}"),
+            "INTERACTIVE_LABEL placeholder should have been replaced"
+        );
+    } else {
+        panic!("Expected text content in first message");
+    }
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_review_loop_lists_interactive_and_report_file_args() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    let prompts = running
+        .list_all_prompts()
+        .await
+        .expect("list_prompts should succeed");
+
+    let review_prompt = prompts.iter().find(|p| p.name == "review_loop").unwrap();
+    let args = review_prompt
+        .arguments
+        .as_ref()
+        .expect("should have arguments");
+
+    // interactive arg should be optional
+    let interactive_arg = args.iter().find(|a| a.name == "interactive");
+    assert!(
+        interactive_arg.is_some(),
+        "Expected interactive argument, got: {:?}",
+        args
+    );
+    assert_eq!(
+        interactive_arg.unwrap().required,
+        Some(false),
+        "interactive should be optional"
+    );
+
+    // report_file arg should be optional
+    let report_file_arg = args.iter().find(|a| a.name == "report_file");
+    assert!(
+        report_file_arg.is_some(),
+        "Expected report_file argument, got: {:?}",
+        args
+    );
+    assert_eq!(
+        report_file_arg.unwrap().required,
+        Some(false),
+        "report_file should be optional"
     );
 
     running.cancel().await.ok();

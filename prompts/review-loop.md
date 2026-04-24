@@ -2,6 +2,10 @@
 
 Review purchase invoices for a date range: list documents, visually verify each against its PDF, check contact data, report discrepancies, fix if confirmed, then compress context.
 
+## Mode: ${INTERACTIVE_LABEL}
+
+${MODE_INSTRUCTIONS}
+
 ## Loop Mechanics
 
 1. **List documents for the date range**
@@ -12,7 +16,7 @@ Review purchase invoices for a date range: list documents, visually verify each 
 
 2. **Review the next unreviewed document** — follow the verification workflow below.
 
-3. **Report and fix** — if discrepancies found, pause for user confirmation before fixing.
+3. **Report and fix** — handle discrepancies according to the mode above.
 
 4. **Compress context**
    - Call `compress` after the iteration is complete.
@@ -79,7 +83,11 @@ Compare the PDF's seller/supplier information against the stored contact:
 
 If **no discrepancies** — note the document as verified and proceed to compress.
 
-If **discrepancies found** — pause and present this report to the user:
+If **discrepancies found** — follow the path for the current mode:
+
+#### Interactive mode
+
+Pause and present this report to the user:
 
 ```
 ## Review: [Invoice Number] — [Supplier Name]
@@ -113,7 +121,30 @@ If **discrepancies found** — pause and present this report to the user:
 
 **Wait for user confirmation before making any changes.**
 
-### Step 5: Apply Fixes (if confirmed)
+#### Non-interactive mode
+
+Do NOT pause or wait for user input. Append a discrepancy entry to the report file (`${REPORT_FILE}`) and continue to compress and the next document. Do NOT apply fixes.
+
+Use the following format — append one block per document with issues:
+
+```
+## [Invoice Number] — [Supplier Name]
+- **Document ID:** [doc_id]
+- **Contact ID:** [contact_id]
+- **Status:** [draft | approved]
+
+### Document discrepancies
+- [field]: PDF shows "[pdf_value]", stored as "[stored_value]"
+
+### Contact discrepancies
+- [field]: PDF shows "[pdf_value]", stored as "[stored_value]"
+```
+
+If the file does not exist, create it with a header line: `# Review Report — ${DATE_FROM} to ${DATE_TO}`.
+
+At the end of the loop, report how many documents were reviewed, how many had discrepancies, and the path to the report file.
+
+### Step 5: Apply Fixes (interactive mode only)
 
 #### Fixing Invoice Data
 
@@ -181,6 +212,6 @@ After each iteration, confirm:
 - [ ] Stored invoice data was compared field by field
 - [ ] `get_contact` was called to verify contact data
 - [ ] Any arithmetic used `calculate`
-- [ ] Discrepancies were reported to user (if any)
-- [ ] Fixes were applied only after user confirmation
+- [ ] **Interactive:** Discrepancies were reported to user; fixes applied only after confirmation
+- [ ] **Non-interactive:** Discrepancies were appended to `${REPORT_FILE}`; no fixes applied
 - [ ] `compress` was called with summary of results
