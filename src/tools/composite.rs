@@ -52,8 +52,8 @@ pub struct FinishInvoiceParams {
     pub expenses_account: Option<String>,
     #[serde(default)]
     pub numbering_series: Option<String>,
-    #[serde(default)]
-    pub currency: Option<String>,
+    /// Invoice currency as lowercase ISO code (e.g. "eur", "usd").
+    pub currency: String,
     #[serde(default)]
     pub send_email: Option<String>,
     /// Invoice face value total. Pass the total shown on the invoice
@@ -185,8 +185,8 @@ pub struct FinishRecreateParams {
     pub expenses_account: Option<String>,
     #[serde(default)]
     pub numbering_series: Option<String>,
-    #[serde(default)]
-    pub currency: Option<String>,
+    /// Invoice currency as lowercase ISO code (e.g. "eur", "usd").
+    pub currency: String,
     /// Invoice face value total for verification
     #[serde(default)]
     pub total: Option<String>,
@@ -211,7 +211,7 @@ pub(crate) struct DocumentCreationInput {
     pub items: Vec<LineItem>,
     pub expenses_account: Option<String>,
     pub numbering_series: Option<String>,
-    pub currency: Option<String>,
+    pub currency: String,
     pub total: Option<String>,
     pub pdf_bytes: Vec<u8>,
     pub filename: String,

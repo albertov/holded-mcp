@@ -382,7 +382,7 @@ async fn test_finish_invoice_existing_contact() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -485,7 +485,7 @@ async fn test_finish_invoice_new_contact() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -591,7 +591,7 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -697,7 +697,7 @@ async fn test_finish_invoice_partial_failure() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -816,7 +816,7 @@ async fn test_finish_invoice_numbering_series() {
             }],
             expenses_account: None,
             numbering_series: Some("Factura Compra".to_string()),
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -850,7 +850,7 @@ async fn test_finish_invoice_rejects_sales_doc_type() {
             items: vec![],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1212,7 +1212,7 @@ async fn test_field_mappings() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1246,7 +1246,7 @@ async fn test_finish_invoice_rejects_creditnote() {
             items: vec![],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1329,7 +1329,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
             }],
             expenses_account: None,
             numbering_series: Some("Nonexistent Series".to_string()),
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1365,7 +1365,7 @@ async fn test_send_email_purchase_error() {
             items: vec![],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: Some("test@example.com".to_string()),
             total: None,
         })
@@ -1473,7 +1473,7 @@ async fn test_finish_invoice_purchaserefund() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1507,7 +1507,7 @@ async fn test_finish_invoice_rejects_estimate() {
             items: vec![],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1546,7 +1546,7 @@ async fn test_finish_invoice_rejects_receiptnote() {
             items: vec![],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1607,7 +1607,7 @@ async fn test_session_survives_failed_finish() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -1761,7 +1761,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: Some("36,99".to_string()), // comma!
         })
@@ -1878,7 +1878,7 @@ async fn test_finish_invoice_verification_mismatch() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: Some("121.00".to_string()),
         })
@@ -1986,7 +1986,7 @@ async fn test_finish_invoice_contact_created_true() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -3134,7 +3134,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -3250,7 +3250,7 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
             }],
             expenses_account: Some("Software".to_string()),
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -3353,7 +3353,7 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
             }],
             expenses_account: Some("Software".to_string()),
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -3557,7 +3557,7 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
             }],
             expenses_account: None,
             numbering_series: None,
-            currency: None,
+            currency: "eur".to_string(),
             send_email: None,
             total: None,
         })
@@ -3807,7 +3807,7 @@ fn sample_finish_recreate_params(
         }],
         expenses_account: None,
         numbering_series: None,
-        currency: None,
+        currency: "eur".to_string(),
         total: None,
     }
 }
@@ -4227,7 +4227,7 @@ async fn test_finish_recreate_currency_tolerance_accepts_holded_rounding() {
         .await;
 
     let mut params = sample_finish_recreate_params(uuid);
-    params.currency = Some("usd".to_string());
+    params.currency = "usd".to_string();
     params.total = Some("2575".to_string());
 
     let result = mcp.finish_recreate(params).await;

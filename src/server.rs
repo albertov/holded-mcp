@@ -924,35 +924,31 @@ impl HoldedMcp {
         let invoice_num = input.supplier_invoice_num.clone();
 
         // Resolve exchange rate for non-EUR currencies
-        let currency_change: Option<f64> = if let Some(ref c) = input.currency {
-            let currency_upper = c.to_uppercase();
-            if currency_upper != "EUR" {
-                let exchange = self.exchange_client.as_ref().ok_or_else(|| {
-                    "CURRENCYLAYER_API_KEY not set. Cannot create non-EUR invoices \
-                     without exchange rate configuration."
-                        .to_string()
-                })?;
-                let currency: crate::exchange::Currency = currency_upper
-                    .parse()
-                    .map_err(|e: crate::exchange::ExchangeError| e.to_string())?;
-                let change = exchange
-                    .get_currency_change(invoice_date, currency)
-                    .await
-                    .map_err(|e| format!("Failed to fetch exchange rate: {e}"))?;
-                let rate = rust_decimal::Decimal::ONE / change;
-                warnings.push(format!(
-                    "Exchange rate for {}: 1 {} = {} EUR (currencyChange={})",
-                    input.date, currency_upper, rate, change
-                ));
-                use rust_decimal::prelude::ToPrimitive;
-                Some(
-                    change
-                        .to_f64()
-                        .ok_or_else(|| "Failed to convert exchange rate to f64".to_string())?,
-                )
-            } else {
-                None
-            }
+        let currency_upper = input.currency.to_uppercase();
+        let currency_change: Option<f64> = if currency_upper != "EUR" {
+            let exchange = self.exchange_client.as_ref().ok_or_else(|| {
+                "CURRENCYLAYER_API_KEY not set. Cannot create non-EUR invoices \
+                 without exchange rate configuration."
+                    .to_string()
+            })?;
+            let currency: crate::exchange::Currency = currency_upper
+                .parse()
+                .map_err(|e: crate::exchange::ExchangeError| e.to_string())?;
+            let change = exchange
+                .get_currency_change(invoice_date, currency)
+                .await
+                .map_err(|e| format!("Failed to fetch exchange rate: {e}"))?;
+            let rate = rust_decimal::Decimal::ONE / change;
+            warnings.push(format!(
+                "Exchange rate for {}: 1 {} = {} EUR (currencyChange={})",
+                input.date, currency_upper, rate, change
+            ));
+            use rust_decimal::prelude::ToPrimitive;
+            Some(
+                change
+                    .to_f64()
+                    .ok_or_else(|| "Failed to convert exchange rate to f64".to_string())?,
+            )
         } else {
             None
         };
@@ -967,7 +963,7 @@ impl HoldedMcp {
             items,
             invoice_num,
             num_serie_id,
-            currency: input.currency.clone(),
+            currency: Some(input.currency.clone()),
             currency_change,
             apply_contact_defaults: false,
         };
@@ -1048,10 +1044,10 @@ impl HoldedMcp {
                                 "Total mismatch (currency-converted): submitted {} {} but stored {} EUR \
                                  (face value {} {} via currencyChange={}; diff: {})",
                                 submitted_total,
-                                input.currency.as_deref().unwrap_or("?"),
+                                input.currency,
                                 stored.total.as_deref().unwrap_or("null"),
                                 expected_face_value,
-                                input.currency.as_deref().unwrap_or("?"),
+                                input.currency,
                                 stored.currency_change.as_deref().unwrap_or("?"),
                                 (sub - expected_face_value).abs()
                             ));

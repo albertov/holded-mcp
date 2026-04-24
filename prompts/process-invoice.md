@@ -127,7 +127,7 @@ finish_invoice_upload({
 - `items[].retentionPercent`: Retention/IRPF percentage (e.g., `"15"`). The server resolves this to the correct tax key.
 - `items[].discount`: Discount percentage (e.g., `"10"`).
 - `expensesAccount`: Name or number of the expense account (e.g., `"Services"` or `"629"`).
-- `currency`: Lowercase code — `"eur"`, `"usd"`, etc.
+- `currency`: **Required.** Lowercase ISO code — `"eur"`, `"usd"`, etc. Always specify the invoice's currency.
 - `total`: Invoice face value total as printed (e.g., `"121.61"`). Pass what the invoice shows rather than computing it — avoids rounding discrepancies.
 - `numberingSeries`: Optional. Name or ID of the numbering series to use.
 
