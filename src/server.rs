@@ -659,7 +659,7 @@ impl HoldedMcp {
 // -- Escape Hatch: Documents --
 
 impl HoldedMcp {
-    #[tool(name = "list_documents", description = "List documents by type with optional filters", vis = pub)]
+    #[tool(name = "list_documents", description = "List documents by type with optional filters. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
     pub async fn list_documents(
         &self,
         #[tool(param)] params: crate::tools::escape_hatch::ListDocumentsParams,
@@ -714,7 +714,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0).", vis = pub)]
+    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
     pub async fn get_document(&self, #[tool(param)] params: GetDocumentParams) -> String {
         match self
             .client
@@ -787,7 +787,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "review_document",
-        description = "Review an uploaded document: renders the attached PDF as PNG images and returns the stored invoice data side by side, so you can visually verify the document was imported correctly.",
+        description = "Review an uploaded document: renders the attached PDF as PNG images and returns the stored invoice data side by side, so you can visually verify the document was imported correctly.\n\nIMPORTANT — currency and pricing: All prices, subtotal and total in the response are always stored in EUR regardless of the invoice's original currency. The `currency` field holds the original invoice currency (e.g. \"USD\") and `currencyChange` holds the exchange rate used to convert to EUR. For EUR invoices currencyChange is 1. When comparing against a non-EUR PDF, multiply the EUR amounts by currencyChange to recover the original face values.",
         vis = pub
     )]
     pub async fn review_document(

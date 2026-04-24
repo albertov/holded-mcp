@@ -225,6 +225,8 @@ pub struct Document {
     #[serde(default)]
     pub currency: Option<String>,
     #[serde(default, deserialize_with = "option_string_or_number")]
+    pub currency_change: Option<String>,
+    #[serde(default, deserialize_with = "option_string_or_number")]
     pub subtotal: Option<String>,
     #[serde(rename = "tax", default, deserialize_with = "option_string_or_number")]
     pub tax_total: Option<String>,
@@ -578,6 +580,28 @@ mod tests {
         let doc: Document =
             serde_json::from_str(json).expect("null total should deserialize to None");
         assert_eq!(doc.total, None);
+    }
+
+    /// Document with currency and currencyChange from a USD invoice
+    #[test]
+    fn document_deserializes_currency_change() {
+        let json = r#"{
+            "id": "doc-usd",
+            "docNumber": "P-200",
+            "contact": "c1",
+            "date": 1700000000,
+            "products": [],
+            "currency": "USD",
+            "currencyChange": 1.08,
+            "subtotal": 445.06,
+            "tax": 0
+        }"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("should deserialize USD invoice with currencyChange");
+        assert_eq!(doc.currency.as_deref(), Some("USD"));
+        assert_eq!(doc.currency_change.as_deref(), Some("1.08"));
+        assert_eq!(doc.subtotal.as_deref(), Some("445.06"));
+        assert_eq!(doc.tax_total.as_deref(), Some("0"));
     }
 
     /// PayDocumentResponse: successful payment
