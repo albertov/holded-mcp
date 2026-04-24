@@ -639,7 +639,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "begin_recreate",
-        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document. IMPORTANT: Do NOT call get_document or review_document before this — the old document's metadata is known to be wrong (that is why you are recreating it). Extract all data fresh from the PDF images returned here, then call finish_recreate with the corrected data.",
+        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document.\n\n⛔ NEVER call get_document or review_document on a document you are recreating — not before begin_recreate, not between begin_recreate and finish_recreate, not at any point during the recreate workflow. The old document's metadata is WRONG (that is why you are recreating it). Reading it will contaminate your extraction with incorrect values. Extract ALL data fresh from the PDF images returned here, then call finish_recreate.",
         vis = pub
     )]
     pub async fn begin_recreate(
@@ -743,6 +743,9 @@ impl HoldedMcp {
         let metadata = serde_json::json!({
             "uuid": uuid.to_string(),
             "pages": page_count,
+            "instructions": "Extract ALL data from the PDF images below. \
+                Do NOT call get_document or review_document — the old document's data is wrong. \
+                After extraction, call finish_recreate with the corrected values.",
         });
 
         let mut content = Vec::with_capacity(page_count + 1);
@@ -758,7 +761,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "finish_recreate",
-        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate — do not copy values from get_document or the old document metadata. Creates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
+        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document or review_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
         vis = pub
     )]
     pub async fn finish_recreate(
@@ -1507,7 +1510,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate. WARNING: Do NOT call this before begin_recreate — begin_recreate already fetches the document internally. Calling get_document first returns stale metadata that may bias your extraction from the PDF images.", vis = pub)]
+    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The whole point of recreation is that the stored data is WRONG. Reading it will bias your extraction from the PDF with incorrect values.", vis = pub)]
     pub async fn get_document(&self, #[tool(param)] params: GetDocumentParams) -> String {
         let doc_future = self
             .client
@@ -1593,7 +1596,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "review_document",
-        description = "Review an uploaded document: renders the attached PDF as PNG images and returns the stored invoice data side by side, so you can visually verify the document was imported correctly.\n\nIMPORTANT — currency and pricing: All prices, subtotal and total in the response are always stored in EUR regardless of the invoice's original currency. The `currency` field holds the original invoice currency (e.g. \"USD\") and `currencyChange` holds the exchange rate used to convert to EUR. For EUR invoices currencyChange is 1. When comparing against a non-EUR PDF, multiply the EUR amounts by currencyChange to recover the original face values.",
+        description = "Review an uploaded document: renders the attached PDF as PNG images and returns the stored invoice data side by side, so you can visually verify the document was imported correctly.\n\nIMPORTANT — currency and pricing: All prices, subtotal and total in the response are always stored in EUR regardless of the invoice's original currency. The `currency` field holds the original invoice currency (e.g. \"USD\") and `currencyChange` holds the exchange rate used to convert to EUR. For EUR invoices currencyChange is 1. When comparing against a non-EUR PDF, multiply the EUR amounts by currencyChange to recover the original face values.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The stored data is WRONG — that is why it is being recreated. Use begin_recreate instead, which returns the PDF images without the incorrect metadata.",
         vis = pub
     )]
     pub async fn review_document(
