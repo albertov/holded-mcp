@@ -82,7 +82,20 @@ impl HoldedClient {
             let body_str = std::str::from_utf8(&body_bytes).unwrap_or("").to_string();
 
             if status.is_success() {
-                return serde_json::from_slice(&body_bytes).map_err(HoldedError::from);
+                if body_bytes.is_empty() {
+                    return Err(HoldedError::Api {
+                        status: status.as_u16(),
+                        body: "(empty response body)".to_string(),
+                    });
+                }
+                return serde_json::from_slice(&body_bytes).map_err(|e| {
+                    debug!(
+                        body = body_str,
+                        error = %e,
+                        "Deserialization failed"
+                    );
+                    HoldedError::from(e)
+                });
             }
 
             if status.as_u16() == 429 && attempt < 3 {
