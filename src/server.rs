@@ -30,7 +30,8 @@ const STEP4_INTERACTIVE: &str = r#"Pause and present this report to the user:
 ```
 ## Review: [Invoice Number] — [Supplier Name]
 
-**Link:** [Invoice Number](https://app.holded.com/expenses#open:purchase-[doc_id])
+**Invoice:** [Invoice Number](https://app.holded.com/expenses#open:purchase-[doc_id])
+**Contact:** [Supplier Name](https://app.holded.com/contacts/[contact_id])
 **Status:** ⚠️ Discrepancies found
 
 ### Invoice Data
@@ -68,7 +69,7 @@ Use the following format — append one block per document with issues:
 ```
 ## [Invoice Number] — [Supplier Name]
 - **Link:** [Invoice Number](https://app.holded.com/expenses#open:purchase-[doc_id])
-- **Contact ID:** [contact_id]
+- **Contact:** [Supplier Name](https://app.holded.com/contacts/[contact_id])
 - **Status:** [draft | approved]
 
 ### Document discrepancies
