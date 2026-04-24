@@ -526,8 +526,7 @@ async fn test_review_loop_non_interactive_mode() {
             serde_json::json!({
                 "date_from": "2026-01-01",
                 "date_to": "2026-03-31",
-                "interactive": "false",
-                "report_file": "/tmp/my-review.md"
+                "output_file": "/tmp/my-review.md"
             })
             .as_object()
             .unwrap()
@@ -573,7 +572,7 @@ async fn test_review_loop_non_interactive_mode() {
 }
 
 #[tokio::test]
-async fn test_review_loop_lists_interactive_and_report_file_args() {
+async fn test_review_loop_lists_output_file_arg() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
@@ -594,30 +593,27 @@ async fn test_review_loop_lists_interactive_and_report_file_args() {
         .as_ref()
         .expect("should have arguments");
 
-    // interactive arg should be optional
-    let interactive_arg = args.iter().find(|a| a.name == "interactive");
+    // output_file arg should be optional
+    let output_file_arg = args.iter().find(|a| a.name == "output_file");
     assert!(
-        interactive_arg.is_some(),
-        "Expected interactive argument, got: {:?}",
+        output_file_arg.is_some(),
+        "Expected output_file argument, got: {:?}",
         args
     );
     assert_eq!(
-        interactive_arg.unwrap().required,
+        output_file_arg.unwrap().required,
         Some(false),
-        "interactive should be optional"
+        "output_file should be optional"
     );
 
-    // report_file arg should be optional
-    let report_file_arg = args.iter().find(|a| a.name == "report_file");
+    // no interactive or report_file args
     assert!(
-        report_file_arg.is_some(),
-        "Expected report_file argument, got: {:?}",
-        args
+        args.iter().all(|a| a.name != "interactive"),
+        "interactive arg should not exist"
     );
-    assert_eq!(
-        report_file_arg.unwrap().required,
-        Some(false),
-        "report_file should be optional"
+    assert!(
+        args.iter().all(|a| a.name != "report_file"),
+        "report_file arg should not exist"
     );
 
     running.cancel().await.ok();

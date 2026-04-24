@@ -25,6 +25,94 @@ const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md
 const INVOICE_LOOP_PROMPT: &str = include_str!("../prompts/invoice-loop.md");
 const REVIEW_LOOP_PROMPT: &str = include_str!("../prompts/review-loop.md");
 
+const STEP4_INTERACTIVE: &str = r#"Pause and present this report to the user:
+
+```
+## Review: [Invoice Number] — [Supplier Name]
+
+**Document ID:** [doc_id]
+**Status:** ⚠️ Discrepancies found
+
+### Invoice Data
+| Field | PDF Value | Stored Value | Match |
+|-------|-----------|-------------|-------|
+| Invoice # | FAC-2026-042 | FAC-2026-042 | ✅ |
+| Date | 2026-02-12 | 2026-02-12 | ✅ |
+| Item 1 desc | Consulting | Consultig | ❌ |
+| Item 1 price | 100.50 | 100.50 | ✅ |
+| Total | 121.61 | 121.61 | ✅ |
+
+### Contact Data
+| Field | PDF Value | Stored Value | Match |
+|-------|-----------|-------------|-------|
+| Name | Acme Corp | Acme Corp | ✅ |
+| NIF | B12345678 | B12345678 | ✅ |
+| Address | Calle Mayor 1 | Calle Mayor 2 | ❌ |
+| Tax Op. | general | general | ✅ |
+
+### Proposed Fixes
+- **Document:** Update item 1 description from "Consultig" to "Consulting"
+- **Contact:** Update address from "Calle Mayor 2" to "Calle Mayor 1"
+
+**Shall I apply these fixes?** (yes/no/skip)
+```
+
+**Wait for user confirmation before making any changes.**"#;
+
+const STEP4_NON_INTERACTIVE: &str = r#"Do NOT pause or wait for user input. Append a discrepancy entry to the report file (`${REPORT_FILE}`) and continue to compress and the next document. Do NOT apply fixes.
+
+Use the following format — append one block per document with issues:
+
+```
+## [Invoice Number] — [Supplier Name]
+- **Document ID:** [doc_id]
+- **Contact ID:** [contact_id]
+- **Status:** [draft | approved]
+
+### Document discrepancies
+- [field]: PDF shows "[pdf_value]", stored as "[stored_value]"
+
+### Contact discrepancies
+- [field]: PDF shows "[pdf_value]", stored as "[stored_value]"
+```
+
+If the file does not exist, create it with a header line: `# Review Report — ${DATE_FROM} to ${DATE_TO}`.
+
+At the end of the loop, report how many documents were reviewed, how many had discrepancies, and the path to the report file."#;
+
+const STEP5_INTERACTIVE: &str = r#"### Step 5: Apply Fixes (if confirmed)
+
+#### Fixing Invoice Data
+
+Call `update_document` with the corrected fields:
+```
+update_document(
+  doc_type="invoiceproviders",
+  document_id="<doc_id>",
+  items=[...corrected items...],
+  date="2026-02-12",
+  expenses_account="Services"
+)
+```
+
+**Draft-only limitation:** `update_document` only works on un-approved (draft) documents. If the document is already approved (status ≠ 0), report this to the user:
+```
+⚠️ Document [doc_id] is approved and cannot be modified via API.
+Manual correction needed in Holded UI.
+```
+
+#### Fixing Contact Data
+
+Call `update_contact` with only the fields that need correction:
+```
+update_contact(
+  contact_id="<contact_id>",
+  address="Calle Mayor 1"
+)
+```
+
+Contact updates are partial — only the fields you provide are changed. This is safe to apply on any contact regardless of document status."#;
+
 /// Holded API page size for list endpoints.
 const LIST_PAGE_SIZE: usize = 40;
 
@@ -218,17 +306,9 @@ impl ServerHandler for HoldedMcp {
                             required: Some(true),
                         },
                         rmcp::model::PromptArgument {
-                            name: "interactive".into(),
+                            name: "output_file".into(),
                             description: Some(
-                                "If false, log discrepancies to report_file instead of pausing for confirmation. Default: true"
-                                    .into(),
-                            ),
-                            required: Some(false),
-                        },
-                        rmcp::model::PromptArgument {
-                            name: "report_file".into(),
-                            description: Some(
-                                "File path to write discrepancy report in non-interactive mode. Default: /tmp/review-loop-report.md"
+                                "If provided, run non-interactively: log discrepancies to this file instead of pausing for confirmation"
                                     .into(),
                             ),
                             required: Some(false),
@@ -306,31 +386,31 @@ impl ServerHandler for HoldedMcp {
                         )
                     })?;
 
-                let interactive = request
+                let output_file = request
                     .arguments
                     .as_ref()
-                    .and_then(|args| args.get("interactive"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("true");
-                let interactive = !matches!(interactive, "false" | "no" | "0");
+                    .and_then(|args| args.get("output_file"))
+                    .and_then(|v| v.as_str());
 
-                let report_file = request
-                    .arguments
-                    .as_ref()
-                    .and_then(|args| args.get("report_file"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("/tmp/review-loop-report.md");
-
-                let (interactive_label, mode_instructions) = if interactive {
+                let (interactive_label, mode_instructions, step4_block, step5_block, checklist_item, report_file) = if output_file.is_none() {
                     (
                         "Interactive",
-                        "When discrepancies are found, **pause and present a report** to the user. Wait for confirmation before applying any fixes.",
+                        "When discrepancies are found, **pause and present a report** to the user. \
+                         Wait for confirmation before applying any fixes.",
+                        STEP4_INTERACTIVE,
+                        STEP5_INTERACTIVE,
+                        "- [ ] Discrepancies were reported to user; fixes applied only after confirmation",
+                        "",
                     )
                 } else {
                     (
                         "Non-interactive",
-                        &*format!(
-                            "When discrepancies are found, **append them to the report file** (`{report_file}`) and continue to the next document. Do NOT pause for user input. Do NOT apply fixes."),
+                        "When discrepancies are found, **append them to the report file** and \
+                         continue to the next document. Do NOT pause for user input. Do NOT apply fixes.",
+                        STEP4_NON_INTERACTIVE,
+                        "",
+                        "- [ ] Discrepancies were appended to report file; no fixes applied",
+                        output_file.unwrap(),
                     )
                 };
 
@@ -339,6 +419,9 @@ impl ServerHandler for HoldedMcp {
                     .replace("${DATE_TO}", date_to)
                     .replace("${INTERACTIVE_LABEL}", interactive_label)
                     .replace("${MODE_INSTRUCTIONS}", mode_instructions)
+                    .replace("${STEP4_REPORT_BLOCK}", step4_block)
+                    .replace("${STEP5_FIX_BLOCK}", step5_block)
+                    .replace("${CHECKLIST_MODE_ITEM}", checklist_item)
                     .replace("${REPORT_FILE}", report_file);
 
                 Ok(GetPromptResult {

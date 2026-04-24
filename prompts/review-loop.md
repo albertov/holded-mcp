@@ -83,99 +83,10 @@ Compare the PDF's seller/supplier information against the stored contact:
 
 If **no discrepancies** — note the document as verified and proceed to compress.
 
-If **discrepancies found** — follow the path for the current mode:
+If **discrepancies found:**
 
-#### Interactive mode
-
-Pause and present this report to the user:
-
-```
-## Review: [Invoice Number] — [Supplier Name]
-
-**Document ID:** [doc_id]
-**Status:** ⚠️ Discrepancies found
-
-### Invoice Data
-| Field | PDF Value | Stored Value | Match |
-|-------|-----------|-------------|-------|
-| Invoice # | FAC-2026-042 | FAC-2026-042 | ✅ |
-| Date | 2026-02-12 | 2026-02-12 | ✅ |
-| Item 1 desc | Consulting | Consultig | ❌ |
-| Item 1 price | 100.50 | 100.50 | ✅ |
-| Total | 121.61 | 121.61 | ✅ |
-
-### Contact Data
-| Field | PDF Value | Stored Value | Match |
-|-------|-----------|-------------|-------|
-| Name | Acme Corp | Acme Corp | ✅ |
-| NIF | B12345678 | B12345678 | ✅ |
-| Address | Calle Mayor 1 | Calle Mayor 2 | ❌ |
-| Tax Op. | general | general | ✅ |
-
-### Proposed Fixes
-- **Document:** Update item 1 description from "Consultig" to "Consulting"
-- **Contact:** Update address from "Calle Mayor 2" to "Calle Mayor 1"
-
-**Shall I apply these fixes?** (yes/no/skip)
-```
-
-**Wait for user confirmation before making any changes.**
-
-#### Non-interactive mode
-
-Do NOT pause or wait for user input. Append a discrepancy entry to the report file (`${REPORT_FILE}`) and continue to compress and the next document. Do NOT apply fixes.
-
-Use the following format — append one block per document with issues:
-
-```
-## [Invoice Number] — [Supplier Name]
-- **Document ID:** [doc_id]
-- **Contact ID:** [contact_id]
-- **Status:** [draft | approved]
-
-### Document discrepancies
-- [field]: PDF shows "[pdf_value]", stored as "[stored_value]"
-
-### Contact discrepancies
-- [field]: PDF shows "[pdf_value]", stored as "[stored_value]"
-```
-
-If the file does not exist, create it with a header line: `# Review Report — ${DATE_FROM} to ${DATE_TO}`.
-
-At the end of the loop, report how many documents were reviewed, how many had discrepancies, and the path to the report file.
-
-### Step 5: Apply Fixes (interactive mode only)
-
-#### Fixing Invoice Data
-
-Call `update_document` with the corrected fields:
-```
-update_document(
-  doc_type="invoiceproviders",
-  document_id="<doc_id>",
-  items=[...corrected items...],
-  date="2026-02-12",
-  expenses_account="Services"
-)
-```
-
-**Draft-only limitation:** `update_document` only works on un-approved (draft) documents. If the document is already approved (status ≠ 0), report this to the user:
-```
-⚠️ Document [doc_id] is approved and cannot be modified via API.
-Manual correction needed in Holded UI.
-```
-
-#### Fixing Contact Data
-
-Call `update_contact` with only the fields that need correction:
-```
-update_contact(
-  contact_id="<contact_id>",
-  address="Calle Mayor 1"
-)
-```
-
-Contact updates are partial — only the fields you provide are changed. This is safe to apply on any contact regardless of document status.
+${STEP4_REPORT_BLOCK}
+${STEP5_FIX_BLOCK}
 
 ---
 
@@ -212,6 +123,5 @@ After each iteration, confirm:
 - [ ] Stored invoice data was compared field by field
 - [ ] `get_contact` was called to verify contact data
 - [ ] Any arithmetic used `calculate`
-- [ ] **Interactive:** Discrepancies were reported to user; fixes applied only after confirmation
-- [ ] **Non-interactive:** Discrepancies were appended to `${REPORT_FILE}`; no fixes applied
+${CHECKLIST_MODE_ITEM}
 - [ ] `compress` was called with summary of results
