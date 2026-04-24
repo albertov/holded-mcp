@@ -222,6 +222,12 @@ pub struct Document {
     pub desc: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default, deserialize_with = "option_string_or_number")]
+    pub subtotal: Option<String>,
+    #[serde(rename = "tax", default, deserialize_with = "option_string_or_number")]
+    pub tax_total: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -242,6 +248,12 @@ pub struct DocumentItem {
         deserialize_with = "option_string_or_number"
     )]
     pub discount_percent: Option<String>,
+    #[serde(
+        rename = "tax",
+        default,
+        deserialize_with = "option_string_or_number"
+    )]
+    pub tax_amount: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
