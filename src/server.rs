@@ -59,7 +59,9 @@ const STEP4_INTERACTIVE: &str = r#"Pause and present this report to the user:
 
 **Wait for user confirmation before making any changes.**"#;
 
-const STEP4_NON_INTERACTIVE: &str = r#"**Do NOT stop here.** Append the discrepancy to the report file (`${REPORT_FILE}`) and immediately continue to compress and the next document. Never pause, never ask for confirmation, never apply fixes. A discrepancy is not an error — it is expected output. Keep going until every document in the date range has been reviewed.
+const STEP4_NON_INTERACTIVE: &str = r#"**MANDATORY: WRITE BEFORE MOVING ON.** You MUST append every discrepancy to the report file (`${REPORT_FILE}`) BEFORE compressing or advancing to the next document. Skipping the write is a critical failure — the entire purpose of this loop is to produce the report file. If you move to the next invoice without writing, the discrepancy is lost forever and the report is incomplete. The sequence is always: find discrepancy → write to file → compress → next document. Never reorder, never skip the write.
+
+Do not stop, do not pause, do not ask for confirmation, do not apply fixes. A discrepancy is not an error — it is expected output. Keep going until every document in the date range has been reviewed.
 
 Use the following format — append one block per document with issues:
 

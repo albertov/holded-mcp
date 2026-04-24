@@ -18,7 +18,7 @@ ${MODE_INSTRUCTIONS}
 
 3. **Report and fix** — handle discrepancies according to the mode above.
 
-4. **Compress context**
+4. **Compress context** — only AFTER discrepancies have been recorded (if any).
    - Call `compress` after the iteration is complete.
    - Include: document ID, invoice number, supplier name, verification result (OK or list of discrepancies), fixes applied (if any), and how many documents remain.
 

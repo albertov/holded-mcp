@@ -570,12 +570,12 @@ async fn test_review_loop_non_interactive_mode() {
             "Non-interactive mode should contain never-stop guardrail"
         );
         assert!(
-            text.contains("Do NOT stop here"),
-            "Step 4 should reinforce never-stop guardrail"
+            text.contains("WRITE BEFORE MOVING ON"),
+            "Step 4 should enforce write-before-advance guardrail"
         );
         assert!(
-            text.contains("not an error"),
-            "Discrepancy should be framed as expected output"
+            text.contains("lost forever"),
+            "Step 4 should warn about consequences of skipping writes"
         );
         // Report template should include Holded link
         assert!(
