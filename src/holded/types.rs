@@ -294,6 +294,8 @@ pub struct NewDocument {
     pub num_serie_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+    #[serde(rename = "applyContactDefaults")]
+    pub apply_contact_defaults: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -311,7 +313,7 @@ pub struct NewDocumentItem {
         skip_serializing_if = "Option::is_none"
     )]
     pub accounting_account_id: Option<String>,
-    #[serde(rename = "discountPercent", skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "discount", skip_serializing_if = "Option::is_none")]
     pub discount_percent: Option<String>,
 }
 
@@ -437,6 +439,8 @@ pub struct UpdateDocument {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+    #[serde(rename = "expAccountId", skip_serializing_if = "Option::is_none")]
+    pub exp_account_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

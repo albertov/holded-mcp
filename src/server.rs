@@ -324,7 +324,7 @@ impl HoldedMcp {
             resolve_or_create_contact(&self.client, &params.doc_type, params).await?;
 
         // Resolve taxes, normalize item decimals, build line items
-        let (items, item_warnings) = resolve_line_items(
+        let (items, item_warnings, resolved_exp_account_id) = resolve_line_items(
             &self.client,
             &params.doc_type,
             &params.items,
@@ -365,6 +365,7 @@ impl HoldedMcp {
             invoice_num,
             num_serie_id,
             currency: params.currency.clone(),
+            apply_contact_defaults: false,
         };
 
         // Create document
@@ -431,6 +432,21 @@ impl HoldedMcp {
                     ));
                 }
                 _ => {}
+            }
+        }
+
+        // Check expense account on stored items
+        if let Some(ref expected_id) = resolved_exp_account_id {
+            for (i, item) in stored.items.iter().enumerate() {
+                if item.accounting_account_id.as_deref() != Some(expected_id) {
+                    verification_errors.push(format!(
+                        "Item {} expense account mismatch: expected '{}' but stored '{}'",
+                        i + 1,
+                        expected_id,
+                        item.accounting_account_id.as_deref().unwrap_or("none")
+                    ));
+                    break; // one mismatch is enough to flag
+                }
             }
         }
 
@@ -1065,7 +1081,7 @@ impl HoldedMcp {
 
         // Resolve items if provided
         let items = if let Some(ref line_items) = params.items {
-            let (resolved, item_warnings) = resolve_line_items(
+            let (resolved, item_warnings, _) = resolve_line_items(
                 &self.client,
                 &params.doc_type,
                 line_items,
@@ -1079,6 +1095,13 @@ impl HoldedMcp {
         };
 
         let submitted_items_count = items.as_ref().map(|i| i.len());
+
+        // Resolve document-level expense account
+        let exp_account_id = if let Some(ref account) = params.expenses_account {
+            resolve_expenses_account(&self.client, account).await?
+        } else {
+            None
+        };
 
         // Build date
         let date = params
@@ -1094,6 +1117,7 @@ impl HoldedMcp {
             date,
             description: None,
             currency: params.currency.clone(),
+            exp_account_id,
         };
 
         // Perform the update
@@ -1336,13 +1360,13 @@ async fn resolve_or_create_contact(
 }
 
 /// Resolves line items: normalizes decimals, resolves tax keys and expenses accounts.
-/// Returns `(items, warnings)` where warnings include any decimal normalization notices.
+/// Returns `(items, warnings, resolved_expense_account_id)`.
 async fn resolve_line_items(
     client: &HoldedClient,
     doc_type: &str,
     items: &[crate::tools::composite::LineItem],
     expenses_account: &Option<String>,
-) -> Result<(Vec<NewDocumentItem>, Vec<String>), String> {
+) -> Result<(Vec<NewDocumentItem>, Vec<String>, Option<String>), String> {
     let taxes = client
         .list_taxes()
         .await
@@ -1458,7 +1482,7 @@ async fn resolve_line_items(
         });
     }
 
-    Ok((result, warnings))
+    Ok((result, warnings, accounting_account_id))
 }
 
 fn resolve_tax_key(taxes: &[Tax], scope: &str, group: &str, percent: &str) -> Option<String> {
