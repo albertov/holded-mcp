@@ -23,6 +23,9 @@ use crate::tools::utility::{CalculateParams, calculate};
 const INSTRUCTIONS: &str = include_str!("../prompts/instructions.md");
 const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
 
+/// Holded API page size for list endpoints.
+const LIST_PAGE_SIZE: usize = 40;
+
 #[derive(Clone)]
 pub struct HoldedMcp {
     client: HoldedClient,
@@ -659,7 +662,7 @@ impl HoldedMcp {
 // -- Escape Hatch: Documents --
 
 impl HoldedMcp {
-    #[tool(name = "list_documents", description = "List documents by type with optional filters. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
+    #[tool(name = "list_documents", description = "List documents by type with optional filters. Returns up to 40 documents per page. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
     pub async fn list_documents(
         &self,
         #[tool(param)] params: crate::tools::escape_hatch::ListDocumentsParams,
@@ -702,12 +705,43 @@ impl HoldedMcp {
             .await
         {
             Ok(docs) => {
+                // Collect non-EUR currencies before docs are consumed by serialization
+                let non_eur_currencies: std::collections::BTreeSet<String> = docs
+                    .iter()
+                    .filter(|d| currency_warning(d).is_some())
+                    .filter_map(|d| d.currency.as_deref().map(|c| c.to_uppercase()))
+                    .collect();
+
+                let count = docs.len();
                 let mut result = serde_json::json!({ "documents": docs });
                 if let Some(arr) = result["documents"].as_array_mut() {
                     for doc in arr {
                         format_document_dates(doc);
                     }
                 }
+
+                // Pagination heuristic
+                result["resultCount"] = serde_json::json!(count);
+                if count >= LIST_PAGE_SIZE {
+                    result["hasMore"] = serde_json::json!(true);
+                    result["paginationNote"] = serde_json::json!(format!(
+                        "Received {count} results (page limit). \
+                         Call with page: {} to check for more.",
+                        params.page.unwrap_or(1) + 1
+                    ));
+                }
+
+                // Aggregate currency warning
+                if !non_eur_currencies.is_empty() {
+                    let currencies =
+                        non_eur_currencies.into_iter().collect::<Vec<_>>().join(", ");
+                    result["currencyWarning"] = serde_json::json!(format!(
+                        "⚠ Some documents use non-EUR currencies ({currencies}). \
+                         All amounts are stored in EUR. Check each document's \
+                         currencyChange to convert back to original face values."
+                    ));
+                }
+
                 result.to_string()
             }
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
@@ -716,11 +750,15 @@ impl HoldedMcp {
 
     #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
     pub async fn get_document(&self, #[tool(param)] params: GetDocumentParams) -> String {
-        match self
+        let doc_future = self
             .client
-            .get_document(&params.doc_type, &params.document_id)
-            .await
-        {
+            .get_document(&params.doc_type, &params.document_id);
+        let att_future = self
+            .client
+            .list_document_attachments(&params.doc_type, &params.document_id);
+        let (doc_result, att_result) = tokio::join!(doc_future, att_future);
+
+        match doc_result {
             Ok(doc) => {
                 let mut warnings = Vec::<String>::new();
 
@@ -743,10 +781,19 @@ impl HoldedMcp {
                     );
                 }
 
+                if let Some(cw) = currency_warning(&doc) {
+                    warnings.push(cw);
+                }
+
                 let mut result = serde_json::json!({ "document": doc });
                 format_document_dates(&mut result["document"]);
                 if !warnings.is_empty() {
                     result["warnings"] = serde_json::json!(warnings);
+                }
+                if let Ok(filenames) = att_result
+                    && !filenames.is_empty()
+                {
+                    result["attachments"] = serde_json::json!(filenames);
                 }
                 result.to_string()
             }
@@ -836,16 +883,19 @@ impl HoldedMcp {
                     .to_string(),
             );
         }
+        if let Some(cw) = currency_warning(&doc) {
+            warnings.push(cw);
+        }
 
         let mut doc_json = serde_json::json!({ "document": doc });
         format_document_dates(&mut doc_json["document"]);
         if !warnings.is_empty() {
             doc_json["warnings"] = serde_json::json!(warnings);
         }
-        if let Ok(filenames) = attachments_result {
-            if !filenames.is_empty() {
-                doc_json["attachments"] = serde_json::json!(filenames);
-            }
+        if let Ok(filenames) = attachments_result
+            && !filenames.is_empty()
+        {
+            doc_json["attachments"] = serde_json::json!(filenames);
         }
 
         let mut content = vec![Content::text(doc_json.to_string())];
@@ -1088,15 +1138,14 @@ impl HoldedMcp {
 fn format_document_dates(doc: &mut serde_json::Value) {
     if let Some(obj) = doc.as_object_mut() {
         for key in &["date", "dueDate"] {
-            if let Some(serde_json::Value::Number(n)) = obj.get(*key) {
-                if let Some(ts) = n.as_i64() {
-                    if let Some(iso) = IsoDate::from_timestamp(ts) {
-                        obj.insert(
-                            key.to_string(),
-                            serde_json::Value::String(iso.0.to_string()),
-                        );
-                    }
-                }
+            if let Some(serde_json::Value::Number(n)) = obj.get(*key)
+                && let Some(ts) = n.as_i64()
+                && let Some(iso) = IsoDate::from_timestamp(ts)
+            {
+                obj.insert(
+                    key.to_string(),
+                    serde_json::Value::String(iso.0.to_string()),
+                );
             }
         }
     }
@@ -1104,6 +1153,29 @@ fn format_document_dates(doc: &mut serde_json::Value) {
 
 fn is_purchase_side(doc_type: &str) -> bool {
     matches!(doc_type, "purchase" | "purchaserefund")
+}
+
+/// Returns a currency warning when the document uses a non-EUR currency.
+///
+/// Compares `currency_change` as a `Decimal` (not string equality) because the
+/// `option_string_or_number` deserializer normalises f64→string (`1.0` → `"1"`)
+/// but passes string inputs through as-is (`"1.00"` stays `"1.00"`).
+fn currency_warning(doc: &crate::holded::types::Document) -> Option<String> {
+    use rust_decimal::prelude::*;
+    let rate_str = doc.currency_change.as_deref()?;
+    let rate = Decimal::from_str(rate_str).ok()?;
+    if rate == Decimal::ONE {
+        return None;
+    }
+    let currency = doc
+        .currency
+        .as_deref()
+        .unwrap_or("unknown")
+        .to_uppercase();
+    Some(format!(
+        "⚠ This invoice is in {currency}. All amounts are stored in EUR. \
+         Multiply by currencyChange ({rate_str}) to compare with original face values."
+    ))
 }
 
 /// Normalizes decimal separator from comma to dot in numeric strings.

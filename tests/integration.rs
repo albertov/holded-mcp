@@ -2020,6 +2020,14 @@ async fn test_get_document_empty_shell_warning() {
         .mount(&server)
         .await;
 
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-empty/attachments/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1, "attachments": []
+        })))
+        .mount(&server)
+        .await;
+
     let result = mcp
         .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
@@ -2059,6 +2067,14 @@ async fn test_get_document_no_warning_for_valid() {
         .mount(&server)
         .await;
 
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-valid/attachments/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1, "attachments": []
+        })))
+        .mount(&server)
+        .await;
+
     let result = mcp
         .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
@@ -2069,6 +2085,462 @@ async fn test_get_document_no_warning_for_valid() {
     assert!(
         !result.contains("warnings"),
         "should NOT contain 'warnings' for valid document: {result}"
+    );
+}
+
+// -- get_document currency warning --
+
+#[tokio::test]
+async fn test_get_document_currency_warning() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-usd"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-usd",
+            "docNumber": "P-200",
+            "contact": "c1",
+            "date": 1700000000,
+            "total": 445.06,
+            "products": [{"name": "Service", "price": 154.06, "units": 1}],
+            "currency": "USD",
+            "currencyChange": 1.17
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Mock attachments endpoint (get_document now fetches these)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-usd/attachments/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "attachments": []
+        })))
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-usd".to_string(),
+        })
+        .await;
+
+    assert!(
+        result.contains("warnings"),
+        "should contain 'warnings' for USD document: {result}"
+    );
+    assert!(
+        result.contains("USD"),
+        "warning should mention USD: {result}"
+    );
+    assert!(
+        result.contains("1.17"),
+        "warning should mention exchange rate: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_get_document_no_currency_warning_for_eur() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-eur"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-eur",
+            "docNumber": "P-300",
+            "contact": "c1",
+            "date": 1700000000,
+            "total": 121.0,
+            "products": [{"name": "Service", "price": 100.0, "units": 1}],
+            "currency": "EUR",
+            "currencyChange": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-eur".to_string(),
+        })
+        .await;
+
+    assert!(
+        !result.contains("warnings"),
+        "should NOT contain 'warnings' for EUR document: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_get_document_no_currency_warning_for_string_one() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // currencyChange as string "1.00" — must NOT trigger warning
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-eur2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-eur2",
+            "docNumber": "P-301",
+            "contact": "c1",
+            "date": 1700000000,
+            "total": 50.0,
+            "products": [{"name": "Widget", "price": 50.0, "units": 1}],
+            "currency": "EUR",
+            "currencyChange": "1.00"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-eur2".to_string(),
+        })
+        .await;
+
+    assert!(
+        !result.contains("warnings"),
+        "should NOT contain 'warnings' for currencyChange '1.00': {result}"
+    );
+}
+
+// -- get_document attachments --
+
+#[tokio::test]
+async fn test_get_document_includes_attachments() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-att"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-att",
+            "docNumber": "P-400",
+            "contact": "c1",
+            "date": 1700000000,
+            "total": 100.0,
+            "products": [{"name": "Service", "price": 100.0, "units": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-att/attachments/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "attachments": ["invoice.pdf", "receipt.png"]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-att".to_string(),
+        })
+        .await;
+
+    assert!(
+        result.contains("attachments"),
+        "should contain 'attachments': {result}"
+    );
+    assert!(
+        result.contains("invoice.pdf"),
+        "should contain 'invoice.pdf': {result}"
+    );
+    assert!(
+        result.contains("receipt.png"),
+        "should contain 'receipt.png': {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_get_document_no_attachments_when_empty() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-noatt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-noatt",
+            "docNumber": "P-401",
+            "contact": "c1",
+            "date": 1700000000,
+            "total": 100.0,
+            "products": [{"name": "Service", "price": 100.0, "units": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-noatt/attachments/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "attachments": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-noatt".to_string(),
+        })
+        .await;
+
+    assert!(
+        !result.contains("attachments"),
+        "should NOT contain 'attachments' when empty: {result}"
+    );
+}
+
+// -- list_documents currency warning + pagination --
+
+#[tokio::test]
+async fn test_list_documents_currency_warning() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "id": "d1", "docNumber": "P-1", "contact": "c1",
+                "date": 1700000000, "total": 100.0,
+                "products": [], "currency": "EUR", "currencyChange": 1
+            },
+            {
+                "id": "d2", "docNumber": "P-2", "contact": "c2",
+                "date": 1700000000, "total": 445.06,
+                "products": [], "currency": "USD", "currencyChange": 1.17
+            }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .list_documents(holded_mcp::tools::escape_hatch::ListDocumentsParams {
+            doc_type: "purchase".to_string(),
+            date_from: None,
+            date_to: None,
+            paid: None,
+            contact_id: None,
+            page: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("currencyWarning"),
+        "should contain 'currencyWarning': {result}"
+    );
+    assert!(
+        result.contains("USD"),
+        "warning should mention USD: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_documents_has_more_at_40() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    let docs: Vec<_> = (0..40)
+        .map(|i| {
+            json!({
+                "id": format!("d{i}"),
+                "docNumber": format!("P-{i}"),
+                "contact": "c1",
+                "date": 1700000000,
+                "total": 100,
+                "products": []
+            })
+        })
+        .collect();
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!(docs)))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .list_documents(holded_mcp::tools::escape_hatch::ListDocumentsParams {
+            doc_type: "purchase".to_string(),
+            date_from: None,
+            date_to: None,
+            paid: None,
+            contact_id: None,
+            page: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("\"hasMore\":true"),
+        "should contain hasMore: {result}"
+    );
+    assert!(
+        result.contains("paginationNote"),
+        "should contain paginationNote: {result}"
+    );
+    assert!(
+        result.contains("\"resultCount\":40"),
+        "should contain resultCount: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_documents_no_has_more_under_40() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "id": "d1", "docNumber": "P-1", "contact": "c1",
+                "date": 1700000000, "total": 100.0,
+                "products": []
+            },
+            {
+                "id": "d2", "docNumber": "P-2", "contact": "c2",
+                "date": 1700000000, "total": 200.0,
+                "products": []
+            },
+            {
+                "id": "d3", "docNumber": "P-3", "contact": "c3",
+                "date": 1700000000, "total": 300.0,
+                "products": []
+            }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .list_documents(holded_mcp::tools::escape_hatch::ListDocumentsParams {
+            doc_type: "purchase".to_string(),
+            date_from: None,
+            date_to: None,
+            paid: None,
+            contact_id: None,
+            page: None,
+        })
+        .await;
+
+    assert!(
+        !result.contains("hasMore"),
+        "should NOT contain hasMore for < 40 results: {result}"
+    );
+    assert!(
+        result.contains("\"resultCount\":3"),
+        "should contain resultCount: {result}"
+    );
+}
+
+// -- review_document currency warning --
+
+#[tokio::test]
+async fn test_review_document_currency_warning() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // Mock document endpoint
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-usd-review"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-usd-review",
+            "docNumber": "P-500",
+            "contact": "c1",
+            "date": 1700000000,
+            "total": 445.06,
+            "products": [{"name": "Service", "price": 154.06, "units": 1}],
+            "currency": "USD",
+            "currencyChange": 1.17
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Mock PDF endpoint — return a renderable PDF
+    let pdf_bytes = sample_renderable_pdf_bytes(1);
+    let pdf_base64 = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        &pdf_bytes,
+    );
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-usd-review/pdf"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "status": 1, "data": pdf_base64 })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Mock attachments endpoint
+    Mock::given(method("GET"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-usd-review/attachments/list",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "attachments": []
+        })))
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .review_document(holded_mcp::tools::escape_hatch::ReviewDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-usd-review".to_string(),
+        })
+        .await;
+
+    // review_document returns CallToolResult, extract the text content
+    let result = result.expect("review_document should succeed");
+    let text_content = result
+        .content
+        .iter()
+        .filter_map(|c| match &c.raw {
+            rmcp::model::RawContent::Text(t) => Some(t.text.as_str()),
+            _ => None,
+        })
+        .next()
+        .expect("should have text content");
+
+    assert!(
+        text_content.contains("warnings"),
+        "should contain 'warnings': {text_content}"
+    );
+    assert!(
+        text_content.contains("USD"),
+        "warning should mention USD: {text_content}"
+    );
+    assert!(
+        text_content.contains("1.17"),
+        "warning should mention exchange rate: {text_content}"
     );
 }
 
