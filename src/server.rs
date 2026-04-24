@@ -639,7 +639,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "begin_recreate",
-        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images plus current metadata. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document. After reviewing the images, call finish_recreate with corrected data.",
+        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document. IMPORTANT: Do NOT call get_document or review_document before this — the old document's metadata is known to be wrong (that is why you are recreating it). Extract all data fresh from the PDF images returned here, then call finish_recreate with the corrected data.",
         vis = pub
     )]
     pub async fn begin_recreate(
@@ -758,7 +758,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "finish_recreate",
-        description = "Complete draft document recreation. Provide corrected data (extracted from the PDF images returned by begin_recreate). Creates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
+        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate — do not copy values from get_document or the old document metadata. Creates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
         vis = pub
     )]
     pub async fn finish_recreate(
@@ -1511,7 +1511,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
+    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate. WARNING: Do NOT call this before begin_recreate — begin_recreate already fetches the document internally. Calling get_document first returns stale metadata that may bias your extraction from the PDF images.", vis = pub)]
     pub async fn get_document(&self, #[tool(param)] params: GetDocumentParams) -> String {
         let doc_future = self
             .client
