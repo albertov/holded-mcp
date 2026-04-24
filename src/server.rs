@@ -713,7 +713,20 @@ impl HoldedMcp {
         };
 
         match self.client.pay_document(&payment).await {
-            Ok(p) => Ok(serde_json::json!({ "payment": p }).to_string()),
+            Ok(p) => {
+                // Bug 3: Holded returns an empty payment object for invalid treasury IDs
+                // instead of an error. Detect this and surface a clear error.
+                if p.amount.is_empty() || p.date == 0 || p.document_id.is_empty() {
+                    Err(
+                        "Payment failed: the API returned an empty payment object. \
+                         This usually means the treasury ID is invalid. \
+                         Use list_treasuries to find valid treasury IDs."
+                            .to_string(),
+                    )
+                } else {
+                    Ok(serde_json::json!({ "payment": p }).to_string())
+                }
+            }
             Err(e) => Err(format!("Failed to pay document: {}", e)),
         }
     }
