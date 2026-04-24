@@ -22,6 +22,7 @@ use crate::tools::utility::{CalculateParams, calculate};
 
 const INSTRUCTIONS: &str = include_str!("../prompts/instructions.md");
 const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
+const INVOICE_LOOP_PROMPT: &str = include_str!("../prompts/invoice-loop.md");
 
 /// Holded API page size for list endpoints.
 const LIST_PAGE_SIZE: usize = 40;
@@ -172,13 +173,29 @@ impl ServerHandler for HoldedMcp {
         _context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::ListPromptsResult, rmcp::Error> {
         Ok(rmcp::model::ListPromptsResult {
-            prompts: vec![rmcp::model::Prompt {
-                name: "process_invoice".into(),
-                description: Some(
-                    "Full two-phase workflow for processing invoices from PDF to Holded".into(),
-                ),
-                arguments: None,
-            }],
+            prompts: vec![
+                rmcp::model::Prompt {
+                    name: "process_invoice".into(),
+                    description: Some(
+                        "Full two-phase workflow for processing invoices from PDF to Holded".into(),
+                    ),
+                    arguments: None,
+                },
+                rmcp::model::Prompt {
+                    name: "invoice_loop".into(),
+                    description: Some(
+                        "Process invoices from a directory one at a time: import into Holded, hide processed file, compress context. Designed for autonomous loop iteration."
+                            .into(),
+                    ),
+                    arguments: Some(vec![rmcp::model::PromptArgument {
+                        name: "invoice_dir".into(),
+                        description: Some(
+                            "Absolute path to the directory containing invoice PDFs".into(),
+                        ),
+                        required: Some(true),
+                    }]),
+                },
+            ],
             next_cursor: None,
         })
     }
@@ -188,8 +205,8 @@ impl ServerHandler for HoldedMcp {
         request: rmcp::model::GetPromptRequestParam,
         _context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResult, rmcp::Error> {
-        if request.name == "process_invoice" {
-            Ok(GetPromptResult {
+        match request.name.as_str() {
+            "process_invoice" => Ok(GetPromptResult {
                 description: Some(
                     "Full two-phase workflow for processing invoices from PDF to Holded".into(),
                 ),
@@ -197,9 +214,35 @@ impl ServerHandler for HoldedMcp {
                     role: rmcp::model::PromptMessageRole::User,
                     content: rmcp::model::PromptMessageContent::text(PROCESS_INVOICE_PROMPT),
                 }],
-            })
-        } else {
-            Err(rmcp::Error::invalid_params("unknown prompt", None))
+            }),
+            "invoice_loop" => {
+                let invoice_dir = request
+                    .arguments
+                    .as_ref()
+                    .and_then(|args| args.get("invoice_dir"))
+                    .and_then(|v| v.as_str())
+                    .ok_or_else(|| {
+                        rmcp::Error::invalid_params(
+                            "missing required argument: invoice_dir",
+                            None,
+                        )
+                    })?;
+
+                let prompt_text =
+                    INVOICE_LOOP_PROMPT.replace("${INVOICE_DIR}", invoice_dir);
+
+                Ok(GetPromptResult {
+                    description: Some(
+                        "Process invoices from a directory one at a time: import, hide, compress"
+                            .into(),
+                    ),
+                    messages: vec![rmcp::model::PromptMessage {
+                        role: rmcp::model::PromptMessageRole::User,
+                        content: rmcp::model::PromptMessageContent::text(prompt_text),
+                    }],
+                })
+            }
+            _ => Err(rmcp::Error::invalid_params("unknown prompt", None)),
         }
     }
 }

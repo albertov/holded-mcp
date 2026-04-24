@@ -237,3 +237,100 @@ async fn test_process_invoice_prompt_content() {
 
     running.cancel().await.ok();
 }
+
+#[tokio::test]
+async fn test_invoice_loop_prompt_listed_and_returns_content() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    // Verify invoice_loop appears in prompt list
+    let prompts = running
+        .list_all_prompts()
+        .await
+        .expect("list_prompts should succeed");
+
+    let names: Vec<&str> = prompts.iter().map(|p| p.name.as_ref()).collect();
+    assert!(
+        names.contains(&"invoice_loop"),
+        "Expected invoice_loop prompt, got: {:?}",
+        names
+    );
+
+    // Verify it requires invoice_dir argument
+    let loop_prompt = prompts.iter().find(|p| p.name == "invoice_loop").unwrap();
+    let args = loop_prompt.arguments.as_ref().expect("should have arguments");
+    assert!(
+        args.iter().any(|a| a.name == "invoice_dir"),
+        "Expected invoice_dir argument, got: {:?}",
+        args
+    );
+
+    // Verify get_prompt substitutes INVOICE_DIR
+    let params = GetPromptRequestParam {
+        name: "invoice_loop".to_string(),
+        arguments: Some(serde_json::json!({"invoice_dir": "/tmp/gastos"}).as_object().unwrap().clone()),
+    };
+
+    let result = running
+        .get_prompt(params)
+        .await
+        .expect("get_prompt should succeed");
+
+    assert!(!result.messages.is_empty(), "Expected at least one message");
+
+    // Check that INVOICE_DIR was substituted
+    if let rmcp::model::PromptMessageContent::Text { text } = &result.messages[0].content {
+        assert!(
+            text.contains("/tmp/gastos"),
+            "Expected INVOICE_DIR to be substituted with /tmp/gastos"
+        );
+        assert!(
+            !text.contains("${INVOICE_DIR}"),
+            "INVOICE_DIR placeholder should have been replaced"
+        );
+        assert!(
+            text.contains("expensesAccount"),
+            "Prompt should contain expense account instructions"
+        );
+        assert!(
+            text.contains("list_expenses_accounts"),
+            "Prompt should instruct agent to query expense accounts"
+        );
+    } else {
+        panic!("Expected text content in first message");
+    }
+
+    running.cancel().await.ok();
+}
+
+#[tokio::test]
+async fn test_invoice_loop_prompt_requires_invoice_dir() {
+    let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
+
+    let mut cmd = tokio::process::Command::new(&binary);
+    cmd.env("HOLDED_API_KEY", "smoke-test-key");
+    cmd.env_remove("RUST_LOG");
+
+    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let running = ().serve(transport).await.expect("server should start");
+
+    // Calling without invoice_dir should fail
+    let params = GetPromptRequestParam {
+        name: "invoice_loop".to_string(),
+        arguments: None,
+    };
+
+    let result = running.get_prompt(params).await;
+    assert!(
+        result.is_err(),
+        "Should fail without required invoice_dir argument"
+    );
+
+    running.cancel().await.ok();
+}
