@@ -801,15 +801,19 @@ impl HoldedMcp {
         &self,
         params: &ReviewDocumentParams,
     ) -> Result<CallToolResult, rmcp::Error> {
-        // Fetch document data and PDF in parallel
+        // Fetch document data, PDF, and attachments list in parallel
         let doc_future = self
             .client
             .get_document(&params.doc_type, &params.document_id);
         let pdf_future = self
             .client
             .get_document_pdf(&params.doc_type, &params.document_id);
+        let attachments_future = self
+            .client
+            .list_document_attachments(&params.doc_type, &params.document_id);
 
-        let (doc_result, pdf_result) = tokio::join!(doc_future, pdf_future);
+        let (doc_result, pdf_result, attachments_result) =
+            tokio::join!(doc_future, pdf_future, attachments_future);
 
         let doc = doc_result.map_err(|e| {
             rmcp::Error::invalid_params(format!("Failed to get document: {}", e), None)
@@ -837,6 +841,11 @@ impl HoldedMcp {
         format_document_dates(&mut doc_json["document"]);
         if !warnings.is_empty() {
             doc_json["warnings"] = serde_json::json!(warnings);
+        }
+        if let Ok(filenames) = attachments_result {
+            if !filenames.is_empty() {
+                doc_json["attachments"] = serde_json::json!(filenames);
+            }
         }
 
         let mut content = vec![Content::text(doc_json.to_string())];

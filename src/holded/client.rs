@@ -384,6 +384,20 @@ impl HoldedClient {
             .map_err(|e| HoldedError::Cache(format!("Failed to decode PDF base64: {}", e)))
     }
 
+    pub async fn list_document_attachments(
+        &self,
+        doc_type: &str,
+        document_id: &str,
+    ) -> Result<Vec<String>, HoldedError> {
+        let url = format!(
+            "{}/documents/{}/{}/attachments/list",
+            self.invoicing_base, doc_type, document_id
+        );
+        let builder = self.inner.get(&url).header("key", &self.api_key);
+        let resp: AttachmentsListResponse = self.execute(builder).await?;
+        Ok(resp.attachments)
+    }
+
     // -- Reference data --
 
     pub async fn list_taxes(&self) -> Result<Vec<Tax>, HoldedError> {

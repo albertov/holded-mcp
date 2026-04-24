@@ -443,6 +443,16 @@ pub struct PdfResponse {
     pub data: String,
 }
 
+// -- Attachments --
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AttachmentsListResponse {
+    #[allow(dead_code)]
+    pub status: Option<i64>,
+    #[serde(default)]
+    pub attachments: Vec<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
