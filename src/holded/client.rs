@@ -348,6 +348,42 @@ impl HoldedClient {
         Ok(())
     }
 
+    pub async fn update_document(
+        &self,
+        doc_type: &str,
+        document_id: &str,
+        update: &UpdateDocument,
+    ) -> Result<UpdateResponse, HoldedError> {
+        let url = format!(
+            "{}/documents/{}/{}",
+            self.invoicing_base, doc_type, document_id
+        );
+        let builder = self
+            .inner
+            .put(&url)
+            .header("key", &self.api_key)
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(update)?);
+        self.execute(builder).await
+    }
+
+    pub async fn get_document_pdf(
+        &self,
+        doc_type: &str,
+        document_id: &str,
+    ) -> Result<Vec<u8>, HoldedError> {
+        let url = format!(
+            "{}/documents/{}/{}/pdf",
+            self.invoicing_base, doc_type, document_id
+        );
+        let pdf_resp: PdfResponse = {
+            let builder = self.inner.get(&url).header("key", &self.api_key);
+            self.execute(builder).await?
+        };
+        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &pdf_resp.data)
+            .map_err(|e| HoldedError::Cache(format!("Failed to decode PDF base64: {}", e)))
+    }
+
     // -- Reference data --
 
     pub async fn list_taxes(&self) -> Result<Vec<Tax>, HoldedError> {

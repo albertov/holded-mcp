@@ -69,6 +69,15 @@ pub struct GetDocumentParams {
     pub document_id: String,
 }
 
+// -- Review Document --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewDocumentParams {
+    pub doc_type: String,
+    pub document_id: String,
+}
+
 // -- Send Document --
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]

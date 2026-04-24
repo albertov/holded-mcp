@@ -100,6 +100,26 @@ pub struct FindOrCreateSupplierParams {
     pub default_expenses_account: Option<String>,
 }
 
+// -- Update Document --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDocumentParams {
+    pub doc_type: String,
+    pub document_id: String,
+    /// Updated line items. Same format as finish_invoice_upload.
+    #[serde(default)]
+    pub items: Option<Vec<LineItem>>,
+    /// ISO date string (YYYY-MM-DD)
+    #[serde(default)]
+    pub date: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    /// Expenses account name or number to apply to all items
+    #[serde(default)]
+    pub expenses_account: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FindOrCreateSupplierResult {

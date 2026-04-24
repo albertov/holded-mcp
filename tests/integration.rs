@@ -333,6 +333,21 @@ async fn test_finish_invoice_existing_contact() {
         .mount(&server)
         .await;
 
+    // Verification GET mock
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc123",
+            "invoiceNum": "P-0001",
+            "contactId": "contact123",
+            "date": 1700000000,
+            "total": 100.0,
+            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     Mock::given(method("POST"))
         .and(path_regex(
             r"/api/invoicing/v1/documents/purchase/doc123/attach",
@@ -416,6 +431,21 @@ async fn test_finish_invoice_new_contact() {
             "date": 1700000000,
             "total": "100.00",
             "items": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verification GET mock
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc456"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc456",
+            "invoiceNum": "P-0002",
+            "contactId": "new-contact-123",
+            "date": 1700000000,
+            "total": 100.0,
+            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -512,6 +542,21 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
         .mount(&server)
         .await;
 
+    // Verification GET mock
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-fallback"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-fallback",
+            "invoiceNum": "P-FALL",
+            "contactId": "fallback-contact",
+            "date": 1700000000,
+            "total": 100.0,
+            "items": [{"name": "Test", "subtotal": 100.0, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     Mock::given(method("POST"))
         .and(path_regex(
             r"/api/invoicing/v1/documents/purchase/doc-fallback/attach",
@@ -598,6 +643,21 @@ async fn test_finish_invoice_partial_failure() {
             "date": 1700000000,
             "total": "100.00",
             "items": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verification GET mock (verification must pass so attach step is reached)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-err"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-err",
+            "invoiceNum": "P-0003",
+            "contactId": "contact-err",
+            "date": 1700000000,
+            "total": 100.0,
+            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -702,6 +762,21 @@ async fn test_finish_invoice_numbering_series() {
             "date": 1700000000,
             "total": "100.00",
             "items": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verification GET mock
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-series"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-series",
+            "invoiceNum": "P-0101",
+            "contactId": "contact-series",
+            "date": 1700000000,
+            "total": 100.0,
+            "items": [{"name": "Test item", "subtotal": 100.0, "qty": 1}]
         })))
         .expect(1)
         .mount(&server)
@@ -1087,6 +1162,21 @@ async fn test_field_mappings() {
         .mount(&server)
         .await;
 
+    // Verification GET mock
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-map"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-map",
+            "invoiceNum": "P-0004",
+            "contactId": "contact-map",
+            "date": 1700000000,
+            "total": 100.0,
+            "items": [{"name": "Service A", "subtotal": 50.0, "qty": 2}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     Mock::given(method("POST"))
         .and(path_regex(
             r"/api/invoicing/v1/documents/purchase/doc-map/attach",
@@ -1331,6 +1421,23 @@ async fn test_finish_invoice_purchaserefund() {
         .mount(&server)
         .await;
 
+    // Verification GET mock
+    Mock::given(method("GET"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchaserefund/doc-refund",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-refund",
+            "invoiceNum": "PR-0001",
+            "contactId": "contact-refund",
+            "date": 1700000000,
+            "total": 50.0,
+            "items": [{"name": "Refund item", "subtotal": 50.0, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     Mock::given(method("POST"))
         .and(path_regex(
             r"/api/invoicing/v1/documents/purchaserefund/doc-refund/attach",
@@ -1544,6 +1651,568 @@ async fn test_empty_body_returns_clear_error() {
         result.contains("empty"),
         "error should mention empty body, got: {}",
         result
+    );
+}
+
+// -- Comma decimal normalization --
+
+#[tokio::test]
+async fn test_finish_invoice_comma_decimal_normalization() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
+
+    // Contact search → empty (triggers creation)
+    mount_search_contact_new(&server, 2).await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/contacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "c1",
+            "status": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "_id": "t1",
+                "key": "p_iva_21",
+                "name": "IVA 21%",
+                "amount": "21",
+                "scope": "purchases",
+                "group": "iva",
+                "type": "percent"
+            }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verify the POST body uses dot decimals (comma was normalized)
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .and(body_partial_json(json!({
+            "items": [{"subtotal": "30.57"}]
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-comma",
+            "invoiceNum": "P-COMMA",
+            "contactId": "c1",
+            "date": 1700000000,
+            "items": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-comma"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-comma",
+            "invoiceNum": "P-COMMA",
+            "contactId": "c1",
+            "date": 1700000000,
+            "total": 36.99,
+            "items": [{"name": "Test item", "subtotal": 30.57, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/doc-comma/attach",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
+            uuid: uuid.to_string(),
+            doc_type: "purchase".to_string(),
+            contact_name: "Comma Supplier".to_string(),
+            contact_nif: Some("ES11111111".to_string()),
+            contact_address: None,
+            contact_city: None,
+            contact_postal_code: None,
+            contact_province: None,
+            contact_country: None,
+            supplier_invoice_num: "COMMA-001".to_string(),
+            date: "2026-01-15".to_string(),
+            due_date: None,
+            notes: None,
+            items: vec![holded_mcp::tools::composite::LineItem {
+                description: "Test item".to_string(),
+                units: "1".to_string(),
+                unit_price: "30,57".to_string(), // comma!
+                vat_percent: Some("21".to_string()),
+                retention_percent: None,
+                discount: None,
+            }],
+            expenses_account: None,
+            numbering_series: None,
+            currency: None,
+            send_email: None,
+            total: Some("36,99".to_string()), // comma!
+        })
+        .await;
+
+    assert!(
+        result.contains("warnings"),
+        "should contain warnings about normalization: {result}"
+    );
+    assert!(
+        result.contains("normalized"),
+        "warnings should mention 'normalized': {result}"
+    );
+    assert!(
+        !result.contains("\"error\""),
+        "should not contain an error: {result}"
+    );
+}
+
+// -- Verification mismatch --
+
+#[tokio::test]
+async fn test_finish_invoice_verification_mismatch() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
+
+    mount_search_contact_existing(
+        &server,
+        json!([
+            {
+                "_id": "contact-ver",
+                "name": "Verification Supplier",
+                "code": "ES44444444",
+                "type": "supplier"
+            }
+        ]),
+        1,
+    )
+    .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "_id": "t1",
+                "key": "p_iva_21",
+                "name": "IVA 21%",
+                "amount": "21",
+                "scope": "purchases",
+                "group": "iva",
+                "type": "percent"
+            }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-bad",
+            "invoiceNum": "P-BAD",
+            "contactId": "contact-ver",
+            "date": 1700000000,
+            "items": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verification GET returns an empty shell
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-bad"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-bad",
+            "items": [],
+            "total": "0",
+            "date": 1700000000
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // No attach mock — verification should fail before reaching it
+
+    let result = mcp
+        .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
+            uuid: uuid.to_string(),
+            doc_type: "purchase".to_string(),
+            contact_name: "Verification Supplier".to_string(),
+            contact_nif: Some("ES44444444".to_string()),
+            contact_address: None,
+            contact_city: None,
+            contact_postal_code: None,
+            contact_province: None,
+            contact_country: None,
+            supplier_invoice_num: "VER-001".to_string(),
+            date: "2026-01-15".to_string(),
+            due_date: None,
+            notes: None,
+            items: vec![holded_mcp::tools::composite::LineItem {
+                description: "Real item".to_string(),
+                units: "1".to_string(),
+                unit_price: "100.00".to_string(),
+                vat_percent: Some("21".to_string()),
+                retention_percent: None,
+                discount: None,
+            }],
+            expenses_account: None,
+            numbering_series: None,
+            currency: None,
+            send_email: None,
+            total: Some("121.00".to_string()),
+        })
+        .await;
+
+    assert!(result.contains("error"), "should contain 'error': {result}");
+    assert!(
+        result.contains("VERIFICATION FAILED"),
+        "should mention VERIFICATION FAILED: {result}"
+    );
+    assert!(
+        result.contains("doc-bad"),
+        "should include doc_id 'doc-bad': {result}"
+    );
+}
+
+// -- contact_created true --
+
+#[tokio::test]
+async fn test_finish_invoice_contact_created_true() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    let uuid = uuid::Uuid::new_v4();
+    mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
+
+    mount_search_contact_new(&server, 2).await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/contacts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "new-contact-cc",
+            "status": 1
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api/invoicing/v1/documents/purchase"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-cc",
+            "invoiceNum": "P-CC",
+            "contactId": "new-contact-cc",
+            "date": 1700000000,
+            "items": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-cc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-cc",
+            "invoiceNum": "P-CC",
+            "contactId": "new-contact-cc",
+            "date": 1700000000,
+            "total": 100.0,
+            "items": [{"name": "Item", "subtotal": 100.0, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/doc-cc/attach",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
+            uuid: uuid.to_string(),
+            doc_type: "purchase".to_string(),
+            contact_name: "New CC Supplier".to_string(),
+            contact_nif: Some("ES77777777".to_string()),
+            contact_address: None,
+            contact_city: None,
+            contact_postal_code: None,
+            contact_province: None,
+            contact_country: None,
+            supplier_invoice_num: "CC-001".to_string(),
+            date: "2026-01-15".to_string(),
+            due_date: None,
+            notes: None,
+            items: vec![holded_mcp::tools::composite::LineItem {
+                description: "Item".to_string(),
+                units: "1".to_string(),
+                unit_price: "100".to_string(),
+                vat_percent: None,
+                retention_percent: None,
+                discount: None,
+            }],
+            expenses_account: None,
+            numbering_series: None,
+            currency: None,
+            send_email: None,
+            total: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("\"contact_created\":true"),
+        "should contain contact_created:true: {result}"
+    );
+}
+
+// -- get_document empty shell warning --
+
+#[tokio::test]
+async fn test_get_document_empty_shell_warning() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-empty"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-empty",
+            "items": [],
+            "total": "0",
+            "date": 1700000000
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-empty".to_string(),
+        })
+        .await;
+
+    assert!(
+        result.contains("warnings"),
+        "should contain 'warnings' for empty shell: {result}"
+    );
+    assert!(
+        result.contains("empty shell"),
+        "should mention 'empty shell': {result}"
+    );
+}
+
+// -- get_document no warning for valid --
+
+#[tokio::test]
+async fn test_get_document_no_warning_for_valid() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-valid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-valid",
+            "invoiceNum": "P-VALID",
+            "contactId": "c1",
+            "date": 1700000000,
+            "total": 121.0,
+            "items": [{"name": "Service", "subtotal": 100.0, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-valid".to_string(),
+        })
+        .await;
+
+    assert!(
+        !result.contains("warnings"),
+        "should NOT contain 'warnings' for valid document: {result}"
+    );
+}
+
+// -- update_document rejects approved --
+
+#[tokio::test]
+async fn test_update_document_rejects_approved() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-approved"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-approved",
+            "invoiceNum": "P-APP",
+            "contactId": "c1",
+            "date": 1700000000,
+            "status": 1,
+            "total": 100.0,
+            "items": [{"name": "Item", "subtotal": 100.0, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .update_document(holded_mcp::tools::composite::UpdateDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-approved".to_string(),
+            items: Some(vec![holded_mcp::tools::composite::LineItem {
+                description: "Updated item".to_string(),
+                units: "1".to_string(),
+                unit_price: "200".to_string(),
+                vat_percent: None,
+                retention_percent: None,
+                discount: None,
+            }]),
+            date: None,
+            notes: None,
+            expenses_account: None,
+        })
+        .await;
+
+    assert!(result.contains("error"), "should contain 'error': {result}");
+    assert!(
+        result.contains("approved") || result.contains("Cannot modify"),
+        "should mention approval status: {result}"
+    );
+}
+
+// -- update_document success on draft --
+
+#[tokio::test]
+async fn test_update_document_success() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client);
+
+    // First GET: check approval status (draft)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-draft"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-draft",
+            "invoiceNum": "P-DRAFT",
+            "contactId": "c1",
+            "date": 1700000000,
+            "status": 0,
+            "total": 50.0,
+            "items": [{"name": "Old item", "subtotal": 50.0, "qty": 1}]
+        })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "_id": "t1",
+                "key": "p_iva_21",
+                "name": "IVA 21%",
+                "amount": "21",
+                "scope": "purchases",
+                "group": "iva",
+                "type": "percent"
+            }
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-draft"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Updated",
+            "id": "doc-draft"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Second GET: verification after update (need a separate mock since first is consumed)
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-draft"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "_id": "doc-draft",
+            "invoiceNum": "P-DRAFT",
+            "contactId": "c1",
+            "date": 1700000000,
+            "status": 0,
+            "total": 242.0,
+            "items": [{"name": "New item", "subtotal": 200.0, "qty": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .update_document(holded_mcp::tools::composite::UpdateDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-draft".to_string(),
+            items: Some(vec![holded_mcp::tools::composite::LineItem {
+                description: "New item".to_string(),
+                units: "1".to_string(),
+                unit_price: "200".to_string(),
+                vat_percent: Some("21".to_string()),
+                retention_percent: None,
+                discount: None,
+            }]),
+            date: None,
+            notes: None,
+            expenses_account: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("\"updated\":true"),
+        "should contain updated:true: {result}"
+    );
+    assert!(
+        result.contains("\"total\""),
+        "should contain total: {result}"
+    );
+    assert!(
+        !result.contains("\"error\""),
+        "should not contain error: {result}"
     );
 }
 

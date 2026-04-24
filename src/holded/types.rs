@@ -191,7 +191,7 @@ pub struct Document {
     pub num_serie_id: Option<String>,
     #[serde(default, deserialize_with = "option_string_or_number")]
     pub total: Option<String>,
-    pub state: Option<i64>,
+    pub status: Option<i64>,
     pub items: Vec<DocumentItem>,
 }
 
@@ -356,6 +356,37 @@ pub struct CreateResponse {
     pub invoice_num: Option<String>,
 }
 
+// -- Update Document --
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateDocument {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<NewDocumentItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<i64>,
+    #[serde(rename = "desc", skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct UpdateResponse {
+    pub id: String,
+    pub status: Option<i64>,
+    pub info: Option<String>,
+}
+
+// -- PDF Response --
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PdfResponse {
+    pub status: Option<i64>,
+    pub data: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,8 +544,7 @@ mod tests {
             "iban": "ES12345",
             "swift": null
         }"#;
-        let t: Treasury =
-            serde_json::from_str(json).expect("should match real API shape");
+        let t: Treasury = serde_json::from_str(json).expect("should match real API shape");
         assert_eq!(t.id, "t1");
         assert_eq!(t.name, "Caja");
         assert_eq!(t.treasury_type, "cash");
@@ -533,8 +563,7 @@ mod tests {
             "color": "#ff0000",
             "accountNum": 621
         }"##;
-        let a: ExpensesAccount =
-            serde_json::from_str(json).expect("should match real API shape");
+        let a: ExpensesAccount = serde_json::from_str(json).expect("should match real API shape");
         assert_eq!(a.id, "ea1");
         assert_eq!(a.name, "Arrendamientos y cánones");
         assert_eq!(a.account_number, 621);

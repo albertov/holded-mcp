@@ -123,6 +123,8 @@ impl ServerHandler for HoldedMcp {
             Self::list_numbering_series_tool_attr(),
             Self::list_treasuries_tool_attr(),
             Self::pay_document_tool_attr(),
+            Self::review_document_tool_attr(),
+            Self::update_document_tool_attr(),
         ];
         Ok(rmcp::model::ListToolsResult {
             tools,
@@ -153,6 +155,8 @@ impl ServerHandler for HoldedMcp {
             "list_numbering_series" => Self::list_numbering_series_tool_call(tcc).await,
             "list_treasuries" => Self::list_treasuries_tool_call(tcc).await,
             "pay_document" => Self::pay_document_tool_call(tcc).await,
+            "review_document" => Self::review_document_tool_call(tcc).await,
+            "update_document" => Self::update_document_tool_call(tcc).await,
             _ => Err(rmcp::Error::invalid_params("unknown tool", None)),
         }
     }
@@ -296,17 +300,35 @@ impl HoldedMcp {
                 .to_string());
         }
 
-        // Resolve contact
-        let contact_id = resolve_or_create_contact(&self.client, &params.doc_type, params).await?;
+        let mut warnings = Vec::new();
 
-        // Resolve taxes and build line items
-        let items = resolve_line_items(
+        // Normalize total decimal separator
+        let total = params.total.as_ref().map(|t| {
+            let (norm, modified) = normalize_decimal(t);
+            if modified {
+                warnings.push(format!(
+                    "Normalized total decimal separator: '{}' → '{}'",
+                    t, norm
+                ));
+            }
+            norm
+        });
+
+        // Resolve contact
+        let (contact_id, contact_created) =
+            resolve_or_create_contact(&self.client, &params.doc_type, params).await?;
+
+        // Resolve taxes, normalize item decimals, build line items
+        let (items, item_warnings) = resolve_line_items(
             &self.client,
             &params.doc_type,
             &params.items,
             &params.expenses_account,
         )
         .await?;
+        warnings.extend(item_warnings);
+
+        let submitted_items_count = items.len();
 
         // Resolve numbering series
         let num_serie_id = if let Some(ref series) = params.numbering_series {
@@ -352,7 +374,76 @@ impl HoldedMcp {
             self.pending_uploads.lock().unwrap().remove(&uuid);
         }
 
-        // Attach PDF
+        // Post-creation verification: read back the stored document and compare
+        let stored = self
+            .client
+            .get_document(&params.doc_type, &doc.id)
+            .await
+            .map_err(|e| {
+                format!(
+                    "Document created (id={}) but verification read-back failed: {}",
+                    doc.id, e
+                )
+            })?;
+
+        let mut verification_errors = Vec::new();
+
+        // Check items count
+        if submitted_items_count > 0 && stored.items.is_empty() {
+            verification_errors.push(format!(
+                "Items lost: submitted {} item(s) but stored 0",
+                submitted_items_count
+            ));
+        }
+
+        // Check total with precision-safe comparison
+        if let Some(ref submitted_total) = total {
+            let submitted_dec: Option<rust_decimal::Decimal> = submitted_total.parse().ok();
+            let stored_dec: Option<rust_decimal::Decimal> =
+                stored.total.as_deref().and_then(|t| t.parse().ok());
+
+            match (submitted_dec, stored_dec) {
+                (Some(sub), Some(sto)) => {
+                    let tolerance = rust_decimal::Decimal::new(1, 2); // 0.01
+                    if sub != rust_decimal::Decimal::ZERO && sto == rust_decimal::Decimal::ZERO {
+                        verification_errors.push(format!(
+                            "Total mismatch: submitted {} but stored 0. Check decimal separator (use '.' not ',')",
+                            submitted_total
+                        ));
+                    } else if (sub - sto).abs() > tolerance {
+                        verification_errors.push(format!(
+                            "Total mismatch: submitted {} but stored {} (diff: {})",
+                            submitted_total,
+                            stored.total.as_deref().unwrap_or("null"),
+                            (sub - sto).abs()
+                        ));
+                    }
+                }
+                (Some(sub), None) if sub != rust_decimal::Decimal::ZERO => {
+                    verification_errors.push(format!(
+                        "Total mismatch: submitted {} but stored total is null",
+                        submitted_total
+                    ));
+                }
+                _ => {}
+            }
+        }
+
+        if !verification_errors.is_empty() {
+            return Err(format!(
+                "VERIFICATION FAILED (doc_id={}): {}. Submitted {} item(s) with total={}, \
+                 but stored {} item(s) with total={}. \
+                 The document was created but contains incorrect data.",
+                doc.id,
+                verification_errors.join("; "),
+                submitted_items_count,
+                total.as_deref().unwrap_or("not provided"),
+                stored.items.len(),
+                stored.total.as_deref().unwrap_or("null"),
+            ));
+        }
+
+        // Attach PDF (only after verification passes)
         let attach_result = self
             .client
             .attach_document(
@@ -363,7 +454,6 @@ impl HoldedMcp {
             )
             .await;
 
-        let mut warnings = Vec::new();
         if let Err(e) = attach_result {
             warnings.push(format!("PDF attachment failed: {}", e));
             return Err(format!(
@@ -400,16 +490,18 @@ impl HoldedMcp {
             None
         };
 
+        // Use verified (stored) total in response, not echoed input
         Ok(serde_json::json!({
             "doc_id": doc.id,
             "invoice_num": doc.invoice_num.unwrap_or_default(),
             "supplier_invoice_num": params.supplier_invoice_num.clone(),
             "contact_id": contact_id,
-            "contact_created": false,
-            "total": params.total.clone().unwrap_or_else(|| "unknown".to_string()),
+            "contact_created": contact_created,
+            "total": stored.total.unwrap_or_else(|| "unknown".to_string()),
             "email_sent": email_sent,
             "warnings": warnings,
-        }).to_string())
+        })
+        .to_string())
     }
 
     #[tool(name = "find_or_create_supplier", description = "Search for supplier by NIF or create new one. Note: text fields (especially country) are accent-sensitive upstream — use exact accented forms (e.g. 'España' not 'Espana').", vis = pub)]
@@ -614,14 +706,41 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_document", description = "Get a document by ID", vis = pub)]
+    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0).", vis = pub)]
     pub async fn get_document(&self, #[tool(param)] params: GetDocumentParams) -> String {
         match self
             .client
             .get_document(&params.doc_type, &params.document_id)
             .await
         {
-            Ok(doc) => serde_json::json!({ "document": doc }).to_string(),
+            Ok(doc) => {
+                let mut warnings = Vec::<String>::new();
+
+                let total_is_zero_or_missing = match doc.total.as_deref() {
+                    None => true,
+                    Some("0") => true,
+                    Some(t) => t
+                        .parse::<rust_decimal::Decimal>()
+                        .ok()
+                        .is_some_and(|d| d.is_zero()),
+                };
+
+                if doc.items.is_empty() && total_is_zero_or_missing {
+                    warnings.push(
+                        "WARNING: Document appears to be an empty shell — items and total \
+                         are missing. This usually means the document was created with \
+                         invalid data (e.g., comma decimals like '30,57' instead of '30.57'). \
+                         Use update_document to fix, or delete and re-create."
+                            .to_string(),
+                    );
+                }
+
+                let mut result = serde_json::json!({ "document": doc });
+                if !warnings.is_empty() {
+                    result["warnings"] = serde_json::json!(warnings);
+                }
+                result.to_string()
+            }
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
     }
@@ -655,6 +774,197 @@ impl HoldedMcp {
             Ok(()) => serde_json::json!({ "success": true }).to_string(),
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
+    }
+
+    #[tool(
+        name = "review_document",
+        description = "Review an uploaded document: renders the attached PDF as PNG images and returns the stored invoice data side by side, so you can visually verify the document was imported correctly.",
+        vis = pub
+    )]
+    pub async fn review_document(
+        &self,
+        #[tool(param)] params: ReviewDocumentParams,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        self.review_document_impl(&params).await
+    }
+
+    async fn review_document_impl(
+        &self,
+        params: &ReviewDocumentParams,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        // Fetch document data and PDF in parallel
+        let doc_future = self
+            .client
+            .get_document(&params.doc_type, &params.document_id);
+        let pdf_future = self
+            .client
+            .get_document_pdf(&params.doc_type, &params.document_id);
+
+        let (doc_result, pdf_result) = tokio::join!(doc_future, pdf_future);
+
+        let doc = doc_result.map_err(|e| {
+            rmcp::Error::invalid_params(format!("Failed to get document: {}", e), None)
+        })?;
+
+        // Build warnings
+        let mut warnings = Vec::new();
+        let total_is_zero_or_missing = match doc.total.as_deref() {
+            None => true,
+            Some("0") => true,
+            Some(t) => t
+                .parse::<rust_decimal::Decimal>()
+                .ok()
+                .is_some_and(|d| d.is_zero()),
+        };
+        if doc.items.is_empty() && total_is_zero_or_missing {
+            warnings.push(
+                "WARNING: Document appears to be an empty shell — items and total \
+                 are missing. Use update_document to fix."
+                    .to_string(),
+            );
+        }
+
+        let mut doc_json = serde_json::json!({ "document": doc });
+        if !warnings.is_empty() {
+            doc_json["warnings"] = serde_json::json!(warnings);
+        }
+
+        let mut content = vec![Content::text(doc_json.to_string())];
+
+        // Render PDF pages if available
+        match pdf_result {
+            Ok(pdf_bytes) => match crate::pdf::render_pdf_to_png(&pdf_bytes, 300) {
+                Ok(pages) => {
+                    for page_png in pages {
+                        let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
+                        content.push(Content::image(base64_png, "image/png"));
+                    }
+                }
+                Err(e) => {
+                    content.push(Content::text(format!(
+                        "WARNING: PDF rendering failed: {}",
+                        e
+                    )));
+                }
+            },
+            Err(e) => {
+                content.push(Content::text(format!(
+                    "WARNING: Could not retrieve document PDF: {}",
+                    e
+                )));
+            }
+        }
+
+        Ok(CallToolResult::success(content))
+    }
+
+    #[tool(
+        name = "update_document",
+        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Use this to fix broken invoices that were created with incorrect data.",
+        vis = pub
+    )]
+    pub async fn update_document(
+        &self,
+        #[tool(param)] params: crate::tools::composite::UpdateDocumentParams,
+    ) -> String {
+        match self.update_document_impl(&params).await {
+            Ok(json) => json,
+            Err(e) => serde_json::json!({ "error": e }).to_string(),
+        }
+    }
+
+    async fn update_document_impl(
+        &self,
+        params: &crate::tools::composite::UpdateDocumentParams,
+    ) -> Result<String, String> {
+        if !is_purchase_side(&params.doc_type) {
+            return Err(format!(
+                "Only purchase-side documents can be updated. Got: '{}'",
+                params.doc_type
+            ));
+        }
+
+        // Fetch current document to check approval status
+        let current = self
+            .client
+            .get_document(&params.doc_type, &params.document_id)
+            .await
+            .map_err(|e| format!("Failed to get document: {}", e))?;
+
+        if current.status.is_some_and(|s| s != 0) {
+            return Err(format!(
+                "Cannot modify approved document (status={}). Only draft documents can be updated.",
+                current.status.unwrap_or(0)
+            ));
+        }
+
+        let mut warnings = Vec::new();
+
+        // Resolve items if provided
+        let items = if let Some(ref line_items) = params.items {
+            let (resolved, item_warnings) = resolve_line_items(
+                &self.client,
+                &params.doc_type,
+                line_items,
+                &params.expenses_account,
+            )
+            .await?;
+            warnings.extend(item_warnings);
+            Some(resolved)
+        } else {
+            None
+        };
+
+        let submitted_items_count = items.as_ref().map(|i| i.len());
+
+        // Build date
+        let date = params
+            .date
+            .as_ref()
+            .map(|d| IsoDate::parse(d).map(|d| d.to_timestamp()))
+            .transpose()
+            .map_err(|e| e.to_string())?;
+
+        let update = crate::holded::types::UpdateDocument {
+            items,
+            notes: params.notes.clone(),
+            date,
+            description: None,
+        };
+
+        // Perform the update
+        self.client
+            .update_document(&params.doc_type, &params.document_id, &update)
+            .await
+            .map_err(|e| format!("Failed to update document: {}", e))?;
+
+        // Post-update verification
+        let stored = self
+            .client
+            .get_document(&params.doc_type, &params.document_id)
+            .await
+            .map_err(|e| format!("Document updated but verification read-back failed: {}", e))?;
+
+        // Verify items if we submitted them
+        if let Some(count) = submitted_items_count
+            && count > 0
+            && stored.items.is_empty()
+        {
+            return Err(format!(
+                "VERIFICATION FAILED: Submitted {} item(s) but stored 0 after update. \
+                 The document may contain incorrect data.",
+                count
+            ));
+        }
+
+        Ok(serde_json::json!({
+            "doc_id": params.document_id,
+            "updated": true,
+            "total": stored.total.unwrap_or_else(|| "unknown".to_string()),
+            "items_count": stored.items.len(),
+            "warnings": warnings,
+        })
+        .to_string())
     }
 }
 
@@ -741,6 +1051,18 @@ fn is_purchase_side(doc_type: &str) -> bool {
     matches!(doc_type, "purchase" | "purchaserefund")
 }
 
+/// Normalizes decimal separator from comma to dot in numeric strings.
+/// Returns (normalized_string, was_modified).
+/// Only normalizes when there is exactly one comma and no dots,
+/// to avoid ambiguity with thousands separators like "1.234,56".
+fn normalize_decimal(s: &str) -> (String, bool) {
+    if s.contains(',') && !s.contains('.') && s.matches(',').count() == 1 {
+        (s.replace(',', "."), true)
+    } else {
+        (s.to_string(), false)
+    }
+}
+
 fn contact_type_for_doc(doc_type: &str) -> &str {
     match doc_type {
         "purchase" | "purchaserefund" => "supplier",
@@ -749,12 +1071,12 @@ fn contact_type_for_doc(doc_type: &str) -> &str {
     }
 }
 
-/// Returns the contact ID (existing or newly created).
+/// Returns `(contact_id, was_created)`.
 async fn resolve_or_create_contact(
     client: &HoldedClient,
     doc_type: &str,
     params: &FinishInvoiceParams,
-) -> Result<String, String> {
+) -> Result<(String, bool), String> {
     let existing = if let Some(ref nif) = params.contact_nif {
         client.search_contact_by_nif(nif).await
     } else {
@@ -766,7 +1088,7 @@ async fn resolve_or_create_contact(
     };
 
     if let Some(c) = existing {
-        return Ok(c.id.unwrap_or_default());
+        return Ok((c.id.unwrap_or_default(), false));
     }
 
     let ct = contact_type_for_doc(doc_type);
@@ -792,15 +1114,17 @@ async fn resolve_or_create_contact(
     client
         .invalidate_cache(crate::holded::client::CacheKind::Contacts)
         .await;
-    Ok(created.id)
+    Ok((created.id, true))
 }
 
+/// Resolves line items: normalizes decimals, resolves tax keys and expenses accounts.
+/// Returns `(items, warnings)` where warnings include any decimal normalization notices.
 async fn resolve_line_items(
     client: &HoldedClient,
     doc_type: &str,
     items: &[crate::tools::composite::LineItem],
     expenses_account: &Option<String>,
-) -> Result<Vec<NewDocumentItem>, String> {
+) -> Result<(Vec<NewDocumentItem>, Vec<String>), String> {
     let taxes = client
         .list_taxes()
         .await
@@ -819,17 +1143,80 @@ async fn resolve_line_items(
     };
 
     let mut result = Vec::with_capacity(items.len());
-    for item in items {
+    let mut warnings = Vec::new();
+
+    for (i, item) in items.iter().enumerate() {
+        // Normalize decimal separators in numeric fields
+        let (unit_price, up_mod) = normalize_decimal(&item.unit_price);
+        if up_mod {
+            warnings.push(format!(
+                "Item {}: normalized unitPrice decimal separator: '{}' → '{}'",
+                i + 1,
+                item.unit_price,
+                unit_price
+            ));
+        }
+
+        let (units, u_mod) = normalize_decimal(&item.units);
+        if u_mod {
+            warnings.push(format!(
+                "Item {}: normalized units decimal separator: '{}' → '{}'",
+                i + 1,
+                item.units,
+                units
+            ));
+        }
+
+        let discount = item.discount.as_ref().map(|d| {
+            let (norm, modified) = normalize_decimal(d);
+            if modified {
+                warnings.push(format!(
+                    "Item {}: normalized discount decimal separator: '{}' → '{}'",
+                    i + 1,
+                    d,
+                    norm
+                ));
+            }
+            norm
+        });
+
+        // Normalize vat_percent before tax key resolution
+        let vat_percent = item.vat_percent.as_ref().map(|v| {
+            let (norm, modified) = normalize_decimal(v);
+            if modified {
+                warnings.push(format!(
+                    "Item {}: normalized vatPercent decimal separator: '{}' → '{}'",
+                    i + 1,
+                    v,
+                    norm
+                ));
+            }
+            norm
+        });
+
+        let retention_percent = item.retention_percent.as_ref().map(|r| {
+            let (norm, modified) = normalize_decimal(r);
+            if modified {
+                warnings.push(format!(
+                    "Item {}: normalized retentionPercent decimal separator: '{}' → '{}'",
+                    i + 1,
+                    r,
+                    norm
+                ));
+            }
+            norm
+        });
+
         let mut tax_keys = Vec::new();
 
-        if let Some(ref vat) = item.vat_percent {
+        if let Some(ref vat) = vat_percent {
             let key = resolve_tax_key(&taxes, scope, "iva", vat).ok_or_else(|| {
                 format!("No matching VAT tax key for {}% in scope '{}'", vat, scope)
             })?;
             tax_keys.push(key);
         }
 
-        if let Some(ref ret) = item.retention_percent {
+        if let Some(ref ret) = retention_percent {
             let key = resolve_tax_key(&taxes, scope, "retention", ret).ok_or_else(|| {
                 format!(
                     "No matching retention tax key for {}% in scope '{}'",
@@ -841,19 +1228,19 @@ async fn resolve_line_items(
 
         result.push(NewDocumentItem {
             name: item.description.clone(),
-            qty: item.units.clone(),
-            unit_price: item.unit_price.clone(),
+            qty: units,
+            unit_price,
             taxes: if tax_keys.is_empty() {
                 None
             } else {
                 Some(tax_keys)
             },
             accounting_account_id: accounting_account_id.clone(),
-            discount_percent: item.discount.clone(),
+            discount_percent: discount,
         });
     }
 
-    Ok(result)
+    Ok((result, warnings))
 }
 
 fn resolve_tax_key(taxes: &[Tax], scope: &str, group: &str, percent: &str) -> Option<String> {
@@ -1198,6 +1585,51 @@ mod tests {
         assert!(!is_purchase_side("receiptnote"));
     }
 
+    // normalize_decimal tests
+    #[test]
+    fn test_normalize_decimal_comma_to_dot() {
+        let (result, modified) = normalize_decimal("30,57");
+        assert_eq!(result, "30.57");
+        assert!(modified);
+    }
+
+    #[test]
+    fn test_normalize_decimal_already_dot() {
+        let (result, modified) = normalize_decimal("30.57");
+        assert_eq!(result, "30.57");
+        assert!(!modified);
+    }
+
+    #[test]
+    fn test_normalize_decimal_integer() {
+        let (result, modified) = normalize_decimal("100");
+        assert_eq!(result, "100");
+        assert!(!modified);
+    }
+
+    #[test]
+    fn test_normalize_decimal_empty() {
+        let (result, modified) = normalize_decimal("");
+        assert_eq!(result, "");
+        assert!(!modified);
+    }
+
+    #[test]
+    fn test_normalize_decimal_ambiguous_thousands() {
+        // "1.234,56" has both dot and comma — don't touch
+        let (result, modified) = normalize_decimal("1.234,56");
+        assert_eq!(result, "1.234,56");
+        assert!(!modified);
+    }
+
+    #[test]
+    fn test_normalize_decimal_multiple_commas() {
+        // "1,234,567" has multiple commas — don't touch (ambiguous)
+        let (result, modified) = normalize_decimal("1,234,567");
+        assert_eq!(result, "1,234,567");
+        assert!(!modified);
+    }
+
     #[test]
     fn test_tool_attr_methods_do_not_panic() {
         let _ = HoldedMcp::begin_invoice_upload_tool_attr();
@@ -1216,5 +1648,7 @@ mod tests {
         let _ = HoldedMcp::list_numbering_series_tool_attr();
         let _ = HoldedMcp::list_treasuries_tool_attr();
         let _ = HoldedMcp::pay_document_tool_attr();
+        let _ = HoldedMcp::review_document_tool_attr();
+        let _ = HoldedMcp::update_document_tool_attr();
     }
 }
