@@ -1,5 +1,3 @@
-#![allow(dead_code, unused_variables)]
-
 use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
@@ -441,6 +439,7 @@ fn parse_quote_key(key: &str) -> Option<Currency> {
 }
 
 /// Serialize Quotes back to the CurrencyLayer "USDXXX" key format.
+#[cfg(test)]
 fn quotes_to_api_keys(quotes: &Quotes) -> HashMap<String, f64> {
     quotes
         .iter()

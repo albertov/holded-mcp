@@ -53,7 +53,7 @@ Compare the PDF images against the stored data field by field:
 | Subtotal | Pre-tax total | `subtotal` |
 | Total | Final amount on PDF | `total` |
 
-**Currency note:** All stored amounts are in EUR. If the invoice currency is not EUR, the `currency` field shows the original currency and `currencyChange` holds the exchange rate. Multiply stored EUR amounts by `currencyChange` to recover the original face values for comparison.
+**Currency note:** All stored amounts are in EUR. If the invoice currency is not EUR, the `currency` field shows the original currency and `currencyChange` holds the exchange rate. Multiply stored EUR amounts by `currencyChange` to recover the original face values for comparison. Use `get_exchange_rate` to verify the stored rate against the historical rate for the invoice date.
 
 **Arithmetic:** Use the `calculate` tool for ALL comparisons — never verify totals mentally.
 

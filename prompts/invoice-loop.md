@@ -189,7 +189,7 @@ Do NOT compute VAT, discount, or retention amounts manually — the server appli
 - **Ambiguous contacts**: Use `find_or_create_supplier` for automated lookup/creation, or `list_contacts` to investigate manually.
 - **Tax percentages**: If unsure which tax keys exist, use `list_taxes` to verify available tax keys before submission. The server will reject unmatched percentages with a clear error.
 - **Reverse charge / Inversion sujeto pasivo**: For intra-EU invoices with no VAT charged, you MUST do both: (1) pass `vatPercent: "p_iva_invsuj"` on every line item (this composite tax key handles the self-assessment on both sides), and (2) set the supplier's `taxOperation` to `"intra"` via `find_or_create_supplier`. Valid `taxOperation` values: `general`, `intra`, `impexp`, `nosujeto`, `receq`, `exento`.
-- **Multi-currency**: Set `currency` to the invoice currency (e.g., `"usd"`). Holded handles exchange rates.
+- **Multi-currency**: Set `currency` to the invoice currency (e.g., `"usd"`). The server automatically fetches the historical exchange rate for the invoice date and passes it to Holded as `currencyChange`. The rate is included in the creation result.
 
 ## Provider-Specific Hints
 

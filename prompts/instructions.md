@@ -21,6 +21,13 @@ These vendors omit their NIF from invoices. Use the value from this table:
 |-----------|------------|
 | Anthropic | 86-1696045 |
 
+## Currency & Exchange Rates
+
+- For non-EUR invoices, the server **automatically fetches the historical exchange rate** for the invoice date from CurrencyLayer and passes it to Holded as `currencyChange`. You do not need to look up or pass the exchange rate manually — just set the `currency` field.
+- The exchange rate used is included in the creation result for transparency.
+- Use `get_exchange_rate` tool to look up or verify rates for any date/currency (e.g., during review workflows).
+- Exchange rates are cached permanently in `forex-prices/` — repeated lookups for the same date are instant.
+
 ## Conventions
 
 - All decimals use **dot** separator: `1234.56` not `1,234.56` or `1234,56`
