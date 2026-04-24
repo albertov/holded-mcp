@@ -845,6 +845,9 @@ impl HoldedMcp {
         match pdf_result {
             Ok(pdf_bytes) => match crate::pdf::render_pdf_to_png(&pdf_bytes, 300) {
                 Ok(pages) => {
+                    doc_json["pdfPages"] = serde_json::json!(pages.len());
+                    // Re-emit the text content with page count included
+                    content[0] = Content::text(doc_json.to_string());
                     for page_png in pages {
                         let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
                         content.push(Content::image(base64_png, "image/png"));
