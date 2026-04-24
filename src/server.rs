@@ -1008,7 +1008,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "pay_document", description = "Register a payment for a document. Requires doc_type (e.g. 'purchase', 'invoice') and document_id. IMPORTANT: call list_treasuries first to get a valid treasury ID.", vis = pub)]
+    #[tool(name = "pay_document", description = "Register a payment for a document. Requires doc_type (e.g. 'purchase', 'invoice') and document_id. IMPORTANT: call list_treasuries first to get a valid treasury ID. WARNING: paying a draft document will auto-accept it — verify all data is correct before paying, because accepted documents cannot be modified.", vis = pub)]
     pub async fn pay_document(&self, #[tool(param)] params: PayDocumentParams) -> String {
         match self.pay_document_impl(&params).await {
             Ok(s) => s,
