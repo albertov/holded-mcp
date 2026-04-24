@@ -564,6 +564,28 @@ async fn test_review_loop_non_interactive_mode() {
             !text.contains("${INTERACTIVE_LABEL}"),
             "INTERACTIVE_LABEL placeholder should have been replaced"
         );
+        // Guardrail: agent must never stop early
+        assert!(
+            text.contains("NEVER stop"),
+            "Non-interactive mode should contain never-stop guardrail"
+        );
+        assert!(
+            text.contains("Do NOT stop here"),
+            "Step 4 should reinforce never-stop guardrail"
+        );
+        assert!(
+            text.contains("not an error"),
+            "Discrepancy should be framed as expected output"
+        );
+        // Must not contain interactive-only content
+        assert!(
+            !text.contains("Shall I apply these fixes"),
+            "Non-interactive should not contain interactive confirmation prompt"
+        );
+        assert!(
+            !text.contains("Step 5"),
+            "Non-interactive should not contain Step 5 (fix instructions)"
+        );
     } else {
         panic!("Expected text content in first message");
     }

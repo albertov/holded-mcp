@@ -22,7 +22,7 @@ ${MODE_INSTRUCTIONS}
    - Call `compress` after the iteration is complete.
    - Include: document ID, invoice number, supplier name, verification result (OK or list of discrepancies), fixes applied (if any), and how many documents remain.
 
-5. **Continue** — pick the next unreviewed document from the list. When the current page is exhausted and `hasMore` was true, fetch the next page.
+5. **Continue** — pick the next unreviewed document from the list. When the current page is exhausted and `hasMore` was true, fetch the next page. **Never stop the loop early** unless a fatal error prevents continuing (e.g. server unreachable). Individual document errors or discrepancies are not reasons to stop.
 
 ---
 

@@ -59,7 +59,7 @@ const STEP4_INTERACTIVE: &str = r#"Pause and present this report to the user:
 
 **Wait for user confirmation before making any changes.**"#;
 
-const STEP4_NON_INTERACTIVE: &str = r#"Do NOT pause or wait for user input. Append a discrepancy entry to the report file (`${REPORT_FILE}`) and continue to compress and the next document. Do NOT apply fixes.
+const STEP4_NON_INTERACTIVE: &str = r#"**Do NOT stop here.** Append the discrepancy to the report file (`${REPORT_FILE}`) and immediately continue to compress and the next document. Never pause, never ask for confirmation, never apply fixes. A discrepancy is not an error — it is expected output. Keep going until every document in the date range has been reviewed.
 
 Use the following format — append one block per document with issues:
 
@@ -405,8 +405,11 @@ impl ServerHandler for HoldedMcp {
                 } else {
                     (
                         "Non-interactive",
-                        "When discrepancies are found, **append them to the report file** and \
-                         continue to the next document. Do NOT pause for user input. Do NOT apply fixes.",
+                        "**NEVER stop, pause, or ask for confirmation.** Process every invoice in the date range \
+                         from first to last without interruption. The ONLY reason to stop is a fatal error that \
+                         prevents the loop from continuing (e.g. server unreachable). Discrepancies are expected — \
+                         log them to the report file and move on. When discrepancies are found, append them to the \
+                         report file and continue to the next document. Do NOT pause for user input. Do NOT apply fixes.",
                         STEP4_NON_INTERACTIVE,
                         "",
                         "- [ ] Discrepancies were appended to report file; no fixes applied",
