@@ -191,11 +191,56 @@ impl FileSystemForexCache {
 #[async_trait::async_trait]
 impl ForexCache for FileSystemForexCache {
     async fn get(&self, date: &str) -> Result<Option<Quotes>, ExchangeError> {
-        todo!("FileSystemForexCache::get")
+        let path = self.path_for_date(date);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let content = std::fs::read_to_string(&path)?;
+        let raw: serde_json::Value = serde_json::from_str(&content)?;
+        let Some(raw_quotes) = raw.get("quotes").and_then(|q| q.as_object()) else {
+            return Ok(None);
+        };
+        let mut quotes = Quotes::new();
+        for (key, value) in raw_quotes {
+            if let (Some(currency), Some(rate)) = (parse_quote_key(key), value.as_f64()) {
+                quotes.insert(currency, rate);
+            }
+        }
+        Ok(Some(quotes))
     }
 
     async fn put(&self, date: &str, quotes: &Quotes) -> Result<(), ExchangeError> {
-        todo!("FileSystemForexCache::put")
+        let path = self.path_for_date(date);
+
+        // Read existing file if present, merge quotes into it
+        let mut raw: serde_json::Value = if path.exists() {
+            let content = std::fs::read_to_string(&path)?;
+            serde_json::from_str(&content)?
+        } else {
+            serde_json::json!({
+                "success": true,
+                "historical": true,
+                "date": date,
+                "source": "USD",
+                "quotes": {}
+            })
+        };
+
+        // Merge new quotes into the existing quotes object
+        let raw_quotes = raw
+            .get_mut("quotes")
+            .and_then(|q| q.as_object_mut())
+            .ok_or_else(|| ExchangeError::InvalidResponse(
+                "Cache file missing 'quotes' object".to_string(),
+            ))?;
+        for (currency, &rate) in quotes {
+            raw_quotes.insert(currency.quote_key(), serde_json::json!(rate));
+        }
+
+        // Write back
+        let content = serde_json::to_string(&raw)?;
+        std::fs::write(&path, content)?;
+        Ok(())
     }
 }
 
@@ -220,6 +265,7 @@ impl ExchangeRateClient {
 
     /// Get the exchange rate: 1 unit of `from_currency` = X EUR.
     ///
+    /// For EUR: returns 1 (identity).
     /// For USD: returns USDEUR directly.
     /// For others (GBP, CHF, ...): cross-rate = USDEUR / USD{FROM}.
     pub async fn get_rate(
@@ -227,7 +273,65 @@ impl ExchangeRateClient {
         date: &str,
         from_currency: Currency,
     ) -> Result<Decimal, ExchangeError> {
-        todo!("ExchangeRateClient::get_rate")
+        // EUR → EUR is always 1
+        if from_currency == Currency::EUR {
+            return Ok(Decimal::ONE);
+        }
+
+        // Determine which quotes we need
+        let needed: Vec<Currency> = if from_currency == Currency::USD {
+            vec![Currency::EUR]
+        } else {
+            vec![Currency::EUR, from_currency]
+        };
+
+        // Check cache first
+        let cached = self.cache.get(date).await?;
+        let all_present = cached
+            .as_ref()
+            .is_some_and(|q| needed.iter().all(|c| q.contains_key(c)));
+
+        let quotes = if all_present {
+            cached.unwrap()
+        } else {
+            // Fetch from CurrencyLayer
+            let fetched = self.fetch_from_api(date, &needed).await?;
+            // Merge into cache
+            self.cache.put(date, &fetched).await?;
+            // Return merged: start with cached (if any), overlay fetched
+            let mut merged = cached.unwrap_or_default();
+            merged.extend(&fetched);
+            merged
+        };
+
+        let usd_eur = quotes
+            .get(&Currency::EUR)
+            .ok_or_else(|| ExchangeError::InvalidResponse(
+                "USDEUR quote not found in response".to_string(),
+            ))?;
+        let usd_eur = Decimal::try_from(*usd_eur)
+            .map_err(|e| ExchangeError::InvalidResponse(format!("Invalid USDEUR rate: {e}")))?;
+
+        if from_currency == Currency::USD {
+            return Ok(usd_eur);
+        }
+
+        // Cross-rate: FROM_EUR = USDEUR / USD_FROM
+        let usd_from = quotes
+            .get(&from_currency)
+            .ok_or_else(|| ExchangeError::CurrencyNotFound(from_currency.to_string()))?;
+        let usd_from = Decimal::try_from(*usd_from)
+            .map_err(|e| ExchangeError::InvalidResponse(
+                format!("Invalid USD{from_currency} rate: {e}"),
+            ))?;
+
+        if usd_from.is_zero() {
+            return Err(ExchangeError::InvalidResponse(
+                format!("USD{from_currency} rate is zero, cannot compute cross-rate"),
+            ));
+        }
+
+        Ok(usd_eur / usd_from)
     }
 
     /// Get the Holded `currencyChange` multiplier for a currency on a date.
@@ -239,7 +343,67 @@ impl ExchangeRateClient {
         date: &str,
         from_currency: Currency,
     ) -> Result<Decimal, ExchangeError> {
-        todo!("ExchangeRateClient::get_currency_change")
+        let rate = self.get_rate(date, from_currency).await?;
+        if rate.is_zero() {
+            return Err(ExchangeError::InvalidResponse(
+                format!("Rate for {from_currency} is zero, cannot compute currencyChange"),
+            ));
+        }
+        Ok(Decimal::ONE / rate)
+    }
+
+    /// Fetch quotes from CurrencyLayer historical API.
+    async fn fetch_from_api(
+        &self,
+        date: &str,
+        currencies: &[Currency],
+    ) -> Result<Quotes, ExchangeError> {
+        let currency_list: String = currencies
+            .iter()
+            .map(|c| c.as_str())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let url = format!(
+            "http://api.currencylayer.com/historical?access_key={}&date={}&currencies={}",
+            self.api_key, date, currency_list
+        );
+
+        let resp = self.http.get(&url).send().await?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(ExchangeError::ApiError {
+                status: status.as_u16(),
+                body,
+            });
+        }
+
+        let body: CurrencyLayerResponse = resp.json().await?;
+
+        if !body.success {
+            let info = body
+                .error
+                .and_then(|e| e.info)
+                .unwrap_or_else(|| "Unknown error".to_string());
+            return Err(ExchangeError::ApiError {
+                status: 200,
+                body: info,
+            });
+        }
+
+        let raw_quotes = body.quotes.ok_or_else(|| {
+            ExchangeError::InvalidResponse("Response missing 'quotes' field".to_string())
+        })?;
+
+        let mut quotes = Quotes::new();
+        for (key, rate) in &raw_quotes {
+            if let Some(currency) = parse_quote_key(key) {
+                quotes.insert(currency, *rate);
+            }
+        }
+
+        Ok(quotes)
     }
 }
 
