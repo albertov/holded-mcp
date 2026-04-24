@@ -1,6 +1,21 @@
+use std::sync::LazyLock;
+
 use chrono::{DateTime, NaiveDate, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+/// Holded stores dates as epoch timestamps representing midnight in the
+/// account's local timezone.  We need to convert through that timezone
+/// so that extracting the date component gives the correct calendar day.
+///
+/// Defaults to Europe/Madrid; override with `HOLDED_TIMEZONE` env var.
+static HOLDED_TZ: LazyLock<Tz> = LazyLock::new(|| {
+    std::env::var("HOLDED_TIMEZONE")
+        .ok()
+        .and_then(|s| s.parse::<Tz>().ok())
+        .unwrap_or(chrono_tz::Europe::Madrid)
+});
 
 #[derive(Error, Debug, PartialEq)]
 pub enum ParseDateError {
@@ -22,15 +37,28 @@ impl IsoDate {
     }
 
     pub fn to_timestamp(&self) -> i64 {
-        let dt: DateTime<Utc> =
-            DateTime::<Utc>::from_naive_utc_and_offset(self.0.and_hms_opt(0, 0, 0).unwrap(), Utc);
-        dt.timestamp()
+        self.0
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_local_timezone(*HOLDED_TZ)
+            .single()
+            // Midnight is never in a DST gap in Europe/Madrid (clocks
+            // change at 2 am/3 am), so .single() always returns Some.
+            // The fallback to 3 am is purely defensive.
+            .unwrap_or_else(|| {
+                self.0
+                    .and_hms_opt(3, 0, 0)
+                    .unwrap()
+                    .and_local_timezone(*HOLDED_TZ)
+                    .unwrap()
+            })
+            .timestamp()
     }
 
     pub fn from_timestamp(ts: i64) -> Option<Self> {
         DateTime::<Utc>::from_timestamp(ts, 0).map(|dt| {
-            let naive = dt.naive_utc();
-            IsoDate(naive.date())
+            let local = dt.with_timezone(&*HOLDED_TZ);
+            IsoDate(local.date_naive())
         })
     }
 }
@@ -58,13 +86,15 @@ mod tests {
     }
 
     #[test]
-    fn test_to_timestamp_midnight_utc() {
+    fn test_to_timestamp_midnight_madrid() {
+        // 2026-02-12 is in CET (UTC+1), so midnight Madrid = 2026-02-11T23:00:00Z
         let date = IsoDate::parse("2026-02-12").unwrap();
         let ts = date.to_timestamp();
+        // Midnight CET = UTC-1h
         let expected = chrono::DateTime::<Utc>::from_naive_utc_and_offset(
-            NaiveDate::from_ymd_opt(2026, 2, 12)
+            NaiveDate::from_ymd_opt(2026, 2, 11)
                 .unwrap()
-                .and_hms_opt(0, 0, 0)
+                .and_hms_opt(23, 0, 0)
                 .unwrap(),
             Utc,
         )
@@ -78,6 +108,14 @@ mod tests {
         let ts = date.to_timestamp();
         let recovered = IsoDate::from_timestamp(ts).unwrap();
         assert_eq!(date, recovered);
+    }
+
+    #[test]
+    fn from_timestamp_holded_cest_epoch() {
+        // Holded stores May 21 as midnight CEST (UTC+2) = 1716242400
+        // i.e. 2024-05-20T22:00:00Z — current code wrongly returns May 20
+        let date = IsoDate::from_timestamp(1716242400).unwrap();
+        assert_eq!(date.0.to_string(), "2024-05-21");
     }
 
     proptest! {

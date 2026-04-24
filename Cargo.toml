@@ -48,6 +48,7 @@ unicode-normalization = "0.1"
 
 # Error handling
 thiserror = "2"
+chrono-tz = "0.10"
 
 [lints.rust]
 warnings = "deny"
