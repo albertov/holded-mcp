@@ -15,10 +15,23 @@ Holded MCP server for processing purchase expense documents. Use the `process_in
 
 If a PDF is not a traditional invoice, it is STILL a valid expense document. Adapt the extraction rules to the document type — extract what exists, skip fields that don't apply.
 
+## Holded UI Links
+
+When a tool returns a `contactId` or `documentId` (including `doc_id`, `contact_id`), always render clickable links for the user using these templates:
+
+- **Contact:** `https://app.holded.com/contacts/{contactId}`
+- **Document (edit):** `https://app.holded.com/doc/purchase/{documentId}/edit`
+- **Document (view):** `https://app.holded.com/expenses#open:purchase-{documentId}`
+
+Examples:
+- `https://app.holded.com/contacts/69eb9dae3678c3851b00af40`
+- `https://app.holded.com/doc/purchase/69eacf8187019f8e3f0cafb4/edit`
+- `https://app.holded.com/expenses#open:purchase-69eacf8187019f8e3f0cafb4`
+
 ## Critical Rules
 
 1. **NEVER hallucinate.** Only extract values explicitly visible in the document. If a field is missing, ambiguous, or unreadable → omit it (pass null/skip the field). Making up data creates accounting errors.
-2. **Contact = ISSUER, not buyer.** `contactName`, `contactNif`, `contactAddress`, `contactCity`, etc. refer to the entity that **ISSUED the document or received the payment** — the supplier, government body, or institution. They are NOT us (the buyer/payer). Ignore our own data.
+2. **Contact = ISSUER, not buyer.** The contact is the entity that **ISSUED the document or received the payment** — the supplier, government body, or institution. They are NOT us (the buyer/payer). Ignore our own data.
    - For invoices: the SELLER / SUPPLIER / PROVEEDOR.
    - For social security: the TGSS (Tesorería General de la Seguridad Social).
    - For tax notices: the AEAT or relevant tax authority.
@@ -28,7 +41,7 @@ If a PDF is not a traditional invoice, it is STILL a valid expense document. Ada
 4. **EU commercial entities MUST have a VAT number.** EU invoices are legally required to show VAT/NIF/CIF/Tax ID. Check header, footer, sidebar, and fine print. Government bodies and institutions also have NIFs — look for them in the document header or footer.
    - **Non-EU sellers**: generate a dummy NIF in the format `B000000XX` where XX is a sequential number. Use `list_contacts` to check existing dummy NIFs and pick the next available number (e.g., if `B00000001` and `B00000002` exist, use `B00000003`). The first 5 digits after `B` must always be `0`.
 5. **Taxes go in line item fields, NOT as separate line items.** IVA/VAT goes in `vatPercent` on the same line item. Retention/IRPF goes in `retentionPercent`. NEVER create a separate line item for a tax line. If the document lists "I.V.A. 21%" as a line, that is NOT a product — put `21` in `vatPercent` of the corresponding product item. Note: many non-invoice expense documents (social security, bank charges, government fees) have NO VAT — omit `vatPercent` in those cases.
-   - **Reverse charge (ISP) requires TWO actions:** (1) pass `vatPercent: "p_iva_invsuj"` on every line item — this composite key self-assesses VAT on both sides; do NOT pass `"0"` or omit the field, and (2) set the supplier's `taxOperation` to `"intra"` via `find_or_create_supplier`.
+   - **Reverse charge (ISP) requires TWO actions:** (1) pass `vatPercent: "p_iva_invsuj"` on every line item — this composite key self-assesses VAT on both sides; do NOT pass `"0"` or omit the field, and (2) set the supplier's `taxOperation` to `"intra"` via `update_contact`.
 6. **Every document MUST have a reference number.** The `supplierInvoiceNum` field is mandatory. Use the most specific identifier available:
    - Invoices: invoice number ("Nº factura", "Invoice #", "Ref")
    - Receipts: receipt or ticket number
@@ -36,7 +49,8 @@ If a PDF is not a traditional invoice, it is STILL a valid expense document. Ada
    - Bank extracts: statement number, transaction reference, or date range
    - Tax notices: assessment number, reference, or period
    - If no reference number exists anywhere in the document, use the document date as a last resort (e.g., "2026-03-15"). NEVER skip a document because it lacks a traditional invoice number.
-7. **Always consult existing data before creating.** Use `find_or_create_supplier` to match contacts (avoids duplicates). Use `list_expenses_accounts` to pick the best expense category for each document — never guess account names.
+7. **MANDATORY: Look up the contact BEFORE processing any document.** After identifying the issuer's name and NIF from the document, call `list_contacts(nif=..., name=...)` to find the existing contact. If found, read the contact's notes — notes with `color: "warning"` contain vendor-specific processing instructions (e.g., expense account overrides, tax treatment rules). Follow those instructions during extraction. If no contact is found, call `create_contact(...)` to create one, and suggest to the user: "Consider adding a 'warning' colored note in Holded with processing instructions for future invoices from this supplier." Always pass the resolved `contactId` to `finish_invoice_upload` or `finish_recreate`.
+8. **Always consult existing data before creating.** Use `list_contacts` with `nif` and/or `name` to find contacts (avoids duplicates). Use `list_expenses_accounts` to pick the best expense category for each document — never guess account names.
 8. **NEVER do arithmetic mentally.** Always use the `calculate` tool for any computation — totals, subtotals, unit prices, verifications, currency conversions. LLMs make silent rounding and arithmetic errors. The `calculate` tool uses exact decimal math.
 
 ### Special-Case NIFs

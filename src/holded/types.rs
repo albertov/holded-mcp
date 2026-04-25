@@ -696,6 +696,8 @@ pub struct NewDocument {
     /// Only accepted on document creation, not update.
     #[serde(rename = "currencyChange", skip_serializing_if = "Option::is_none")]
     pub currency_change: Option<f64>,
+    #[serde(rename = "expAccountId", skip_serializing_if = "Option::is_none")]
+    pub exp_account_id: Option<String>,
     #[serde(rename = "applyContactDefaults")]
     pub apply_contact_defaults: bool,
 }

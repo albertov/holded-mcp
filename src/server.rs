@@ -32,7 +32,7 @@ pub(crate) const STEP4_INTERACTIVE: &str = r#"Pause and present this report to t
 ```
 ## Review: [Invoice Number] — [Supplier Name]
 
-**Invoice:** [Invoice Number](https://app.holded.com/expenses#open:purchase-[doc_id])
+**Invoice:** [Invoice Number](https://app.holded.com/expenses#open:purchase-[doc_id]) · [edit](https://app.holded.com/doc/purchase/[doc_id]/edit)
 **Contact:** [Supplier Name](https://app.holded.com/contacts/[contact_id])
 **Status:** ⚠️ Discrepancies found
 
@@ -70,7 +70,7 @@ Use the following format — append one block per document with issues:
 
 ```
 ## [Invoice Number] — [Supplier Name]
-- **Link:** [Invoice Number](https://app.holded.com/expenses#open:purchase-[doc_id])
+- **Link:** [Invoice Number](https://app.holded.com/expenses#open:purchase-[doc_id]) · [edit](https://app.holded.com/doc/purchase/[doc_id]/edit)
 - **Contact:** [Supplier Name](https://app.holded.com/contacts/[contact_id])
 - **Status:** [draft | approved]
 
@@ -240,7 +240,6 @@ impl ServerHandler for HoldedMcp {
         let tools = vec![
             Self::begin_invoice_upload_tool_attr(),
             Self::finish_invoice_upload_tool_attr(),
-            Self::find_or_create_supplier_tool_attr(),
             Self::calculate_tool_attr(),
             Self::list_contacts_tool_attr(),
             Self::get_contact_tool_attr(),
@@ -277,7 +276,6 @@ impl ServerHandler for HoldedMcp {
         match tcc.name() {
             "begin_invoice_upload" => Self::begin_invoice_upload_tool_call(tcc).await,
             "finish_invoice_upload" => Self::finish_invoice_upload_tool_call(tcc).await,
-            "find_or_create_supplier" => Self::find_or_create_supplier_tool_call(tcc).await,
             "calculate" => Self::calculate_tool_call(tcc).await,
             "list_contacts" => Self::list_contacts_tool_call(tcc).await,
             "get_contact" => Self::get_contact_tool_call(tcc).await,
@@ -494,13 +492,7 @@ impl HoldedMcp {
         // Build shared input
         let input = DocumentCreationInput {
             doc_type: params.doc_type.clone(),
-            contact_name: params.contact_name.clone(),
-            contact_nif: params.contact_nif.clone(),
-            contact_address: params.contact_address.clone(),
-            contact_city: params.contact_city.clone(),
-            contact_postal_code: params.contact_postal_code.clone(),
-            contact_province: params.contact_province.clone(),
-            contact_country: params.contact_country.clone(),
+            contact_id: params.contact_id.clone(),
             supplier_invoice_num: Some(params.supplier_invoice_num.clone()),
             date: params.date.clone(),
             due_date: params.due_date.clone(),
@@ -514,7 +506,7 @@ impl HoldedMcp {
             filename,
         };
 
-        // Run shared pipeline: resolve → create → verify → attach
+        // Run shared pipeline: create → verify → attach
         let creation = self.create_verify_attach_document(&input).await?;
 
         // Build response
@@ -523,7 +515,6 @@ impl HoldedMcp {
             "invoice_num": creation.invoice_num,
             "supplier_invoice_num": params.supplier_invoice_num.clone(),
             "contact_id": creation.contact_id,
-            "contact_created": creation.contact_created,
             "total": creation.total,
             "email_sent": null,
             "warnings": creation.warnings,
@@ -763,13 +754,7 @@ impl HoldedMcp {
         // Build shared input from recreate params + session
         let input = DocumentCreationInput {
             doc_type: params.doc_type.clone(),
-            contact_name: params.contact_name.clone(),
-            contact_nif: params.contact_nif.clone(),
-            contact_address: params.contact_address.clone(),
-            contact_city: params.contact_city.clone(),
-            contact_postal_code: params.contact_postal_code.clone(),
-            contact_province: params.contact_province.clone(),
-            contact_country: params.contact_country.clone(),
+            contact_id: params.contact_id.clone(),
             supplier_invoice_num: params.supplier_invoice_num.clone(),
             date: params.date.clone(),
             due_date: params.due_date.clone(),
@@ -783,7 +768,7 @@ impl HoldedMcp {
             filename,
         };
 
-        // Run shared pipeline: resolve → create → verify → attach
+        // Run shared pipeline: create → verify → attach
         let creation = self.create_verify_attach_document(&input).await?;
 
         // Delete old document (only after verification + attachment succeed)
@@ -810,7 +795,6 @@ impl HoldedMcp {
             "invoice_num": creation.invoice_num,
             "supplier_invoice_num": params.supplier_invoice_num,
             "contact_id": creation.contact_id,
-            "contact_created": creation.contact_created,
             "total": creation.total,
             "email_sent": null,
             "warnings": warnings,
@@ -845,9 +829,8 @@ impl HoldedMcp {
             norm
         });
 
-        // Resolve contact
-        let (contact_id, contact_created) =
-            resolve_or_create_contact_from_input(&self.client, input).await?;
+        // Use the pre-resolved contact ID directly
+        let contact_id = input.contact_id.clone();
 
         // Resolve taxes, normalize item decimals, build line items
         let (items, item_warnings, resolved_exp_account_id) = resolve_line_items(
@@ -911,8 +894,8 @@ impl HoldedMcp {
 
         let new_doc = NewDocument {
             contact_id: contact_id.clone(),
-            contact_code: input.contact_nif.clone(),
-            contact_name: Some(input.contact_name.clone()),
+            contact_code: None,
+            contact_name: None,
             date: date_ts,
             due_date: due_date_ts,
             notes: input.notes.clone(),
@@ -921,6 +904,7 @@ impl HoldedMcp {
             num_serie_id,
             currency: Some(input.currency.clone()),
             currency_change,
+            exp_account_id: resolved_exp_account_id.clone(),
             apply_contact_defaults: false,
         };
 
@@ -1079,123 +1063,44 @@ impl HoldedMcp {
             doc_id: doc.id,
             invoice_num: doc.invoice_num.unwrap_or_default(),
             contact_id,
-            contact_created,
             total: stored.total.unwrap_or_else(|| "unknown".to_string()),
             warnings,
             currency_change,
         })
     }
 
-    #[tool(name = "find_or_create_supplier", description = "Search for supplier by NIF or create new one. Note: text fields (especially country) are accent-sensitive upstream — use exact accented forms (e.g. 'España' not 'Espana').", vis = pub)]
-    pub async fn find_or_create_supplier(
-        &self,
-        #[tool(param)] params: crate::tools::composite::FindOrCreateSupplierParams,
-    ) -> String {
-        match self.find_or_create_supplier_impl(&params).await {
-            Ok(s) => s,
-            Err(e) => serde_json::json!({ "error": e }).to_string(),
-        }
-    }
-
-    async fn find_or_create_supplier_impl(
-        &self,
-        params: &crate::tools::composite::FindOrCreateSupplierParams,
-    ) -> Result<String, String> {
-        let contact = self.client.search_contact_by_nif(&params.nif).await;
-        let contact = match contact {
-            Some(c) => Some(c),
-            None => self.client.search_contact_by_name(&params.name).await,
-        };
-
-        match contact {
-            Some(c) => Ok(serde_json::json!({
-                "id": c.id,
-                "name": c.name,
-                "code": c.nif,
-                "is_new": false,
-            })
-            .to_string()),
-            None => {
-                let new_contact = NewContact {
-                    r#type: "supplier".to_string(),
-                    code: params.nif.clone(),
-                    name: params.name.clone(),
-                    custom_id: None,
-                    email: None,
-                    mobile: None,
-                    phone: None,
-                    isperson: None,
-                    iban: None,
-                    swift: None,
-                    sepa_ref: None,
-                    group_id: None,
-                    tax_operation: params.tax_operation.clone(),
-                    sepa_date: None,
-                    client_record: None,
-                    supplier_record: None,
-                    bill_address: params.address.as_ref().map(|address| BillAddressCreate {
-                        address: Some(address.clone()),
-                        city: params.city.clone(),
-                        postal_code: params.postal_code.clone(),
-                        province: params.province.clone(),
-                        country: params.country.clone(),
-                    }),
-                    numbering_series: None,
-                    shipping_addresses: None,
-                    defaults: params.default_expenses_account.as_ref().map(|name| {
-                        NewContactDefaults {
-                            expenses_account_name: Some(name.clone()),
-                            ..Default::default()
-                        }
-                    }),
-                    social_networks: None,
-                    tags: None,
-                    note: None,
-                    contact_persons: None,
-                };
-                let created = self
-                    .client
-                    .create_contact(&new_contact)
-                    .await
-                    .map_err(|e| format!("Failed to create contact: {}", e))?;
-                self.client
-                    .invalidate_cache(crate::holded::client::CacheKind::Contacts)
-                    .await;
-                // Use input params for name/code since create response is minimal
-                Ok(serde_json::json!({
-                    "id": created.id,
-                    "name": params.name,
-                    "code": params.nif,
-                    "is_new": true,
-                })
-                .to_string())
-            }
-        }
-    }
 }
 
 // -- Escape Hatch: Contacts --
 
 impl HoldedMcp {
-    #[tool(name = "list_contacts", description = "List contacts from Holded. Supports limit/offset pagination.", vis = pub)]
+    #[tool(name = "list_contacts", description = "List contacts from Holded. Supports limit/offset pagination. Optional nif/name filters enable fuzzy matching with matchScore.", vis = pub)]
     pub async fn list_contacts(&self, #[tool(param)] params: ListContactsParams) -> String {
+        let has_filters = params.nif.is_some() || params.name.is_some();
+
         match self.client.all_contacts().await {
             Ok(all) => {
-                let total = all.len();
-                let offset = params.offset as usize;
-                let limit = params.limit as usize;
+                if has_filters {
+                    // Fuzzy matching mode
+                    fuzzy_filter_contacts(&all, &params)
+                } else {
+                    // Pagination mode (no filters)
+                    let total = all.len();
+                    let offset = params.offset as usize;
+                    let limit = params.limit as usize;
 
-                let page: Vec<_> = all.into_iter().skip(offset).take(limit).collect();
-                let count = page.len();
+                    let page: Vec<_> = all.into_iter().skip(offset).take(limit).collect();
+                    let count = page.len();
 
-                let mut result = serde_json::json!({ "contacts": page });
-                result["resultCount"] = serde_json::json!(count);
-                result["totalCount"] = serde_json::json!(total);
-                if offset + count < total {
-                    result["hasMore"] = serde_json::json!(true);
-                    result["nextOffset"] = serde_json::json!(offset + count);
+                    let mut result = serde_json::json!({ "contacts": page });
+                    result["resultCount"] = serde_json::json!(count);
+                    result["totalCount"] = serde_json::json!(total);
+                    if offset + count < total {
+                        result["hasMore"] = serde_json::json!(true);
+                        result["nextOffset"] = serde_json::json!(offset + count);
+                    }
+                    result.to_string()
                 }
-                result.to_string()
             }
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
@@ -2027,77 +1932,95 @@ fn normalize_decimal(s: &str) -> (String, bool) {
     }
 }
 
-fn contact_type_for_doc(doc_type: &str) -> &str {
-    match doc_type {
-        "purchase" | "purchaserefund" => "supplier",
-        "invoice" | "creditnote" | "receiptnote" => "client",
-        _ => "supplier",
-    }
-}
-
-/// Returns `(contact_id, was_created)`.
+/// Fuzzy-filter contacts by NIF and/or name, returning JSON with matchScore.
 ///
-/// Searches by NIF then name; creates a new contact if neither matches.
-async fn resolve_or_create_contact_from_input(
-    client: &HoldedClient,
-    input: &DocumentCreationInput,
-) -> Result<(String, bool), String> {
-    let existing = if let Some(ref nif) = input.contact_nif {
-        client.search_contact_by_nif(nif).await
-    } else {
-        None
-    };
-    let existing = match existing {
-        Some(c) => Some(c),
-        None => client.search_contact_by_name(&input.contact_name).await,
-    };
+/// When both `nif` and `name` are provided, uses OR semantics —
+/// a contact matching either criterion is included. Deduplicates by contact ID,
+/// keeping the higher score. Results are sorted by score descending, capped at top 3.
+fn fuzzy_filter_contacts(
+    contacts: &[crate::holded::types::ContactResponse],
+    params: &ListContactsParams,
+) -> String {
+    use crate::normalize::{normalize_name, normalize_nif};
+    use std::collections::HashMap;
 
-    if let Some(c) = existing {
-        return Ok((c.id.unwrap_or_default(), false));
+    // contact_id → (contact_index, best_score)
+    let mut matches: HashMap<String, (usize, f64)> = HashMap::new();
+
+    // NIF matching: normalized Levenshtein ≥ 0.80
+    if let Some(ref query_nif) = params.nif {
+        let norm_query = normalize_nif(query_nif);
+        for (i, contact) in contacts.iter().enumerate() {
+            let contact_nif = match contact.nif.as_deref() {
+                Some(n) if !n.is_empty() => n,
+                _ => continue,
+            };
+            let norm_contact = normalize_nif(contact_nif);
+            let score = strsim::normalized_levenshtein(&norm_query, &norm_contact);
+            if score >= 0.80 {
+                let cid = contact.id.clone().unwrap_or_default();
+                matches
+                    .entry(cid)
+                    .and_modify(|(_, existing)| {
+                        if score > *existing {
+                            *existing = score;
+                        }
+                    })
+                    .or_insert((i, score));
+            }
+        }
     }
 
-    let ct = contact_type_for_doc(&input.doc_type);
-    let new_contact = NewContact {
-        r#type: ct.to_string(),
-        code: input.contact_nif.clone().unwrap_or_default(),
-        name: input.contact_name.clone(),
-        custom_id: None,
-        email: None,
-        mobile: None,
-        phone: None,
-        isperson: None,
-        iban: None,
-        swift: None,
-        sepa_ref: None,
-        group_id: None,
-        tax_operation: None,
-        sepa_date: None,
-        client_record: None,
-        supplier_record: None,
-        bill_address: input.contact_address.as_ref().map(|address| BillAddressCreate {
-            address: Some(address.clone()),
-            city: input.contact_city.clone(),
-            postal_code: input.contact_postal_code.clone(),
-            province: input.contact_province.clone(),
-            country: input.contact_country.clone(),
-        }),
-        numbering_series: None,
-        shipping_addresses: None,
-        defaults: None,
-        social_networks: None,
-        tags: None,
-        note: None,
-        contact_persons: None,
-    };
+    // Name matching: max(Jaro-Winkler, Sørensen-Dice) ≥ 0.85, top 3
+    if let Some(ref query_name) = params.name {
+        let norm_query = normalize_name(query_name);
+        for (i, contact) in contacts.iter().enumerate() {
+            let contact_name = match contact.name.as_deref() {
+                Some(n) if !n.is_empty() => n,
+                _ => continue,
+            };
+            let norm_contact = normalize_name(contact_name);
+            let jw = strsim::jaro_winkler(&norm_query, &norm_contact);
+            let sd = strsim::sorensen_dice(&norm_query, &norm_contact);
+            let score = jw.max(sd);
+            if score >= 0.85 {
+                let cid = contact.id.clone().unwrap_or_default();
+                matches
+                    .entry(cid)
+                    .and_modify(|(_, existing)| {
+                        if score > *existing {
+                            *existing = score;
+                        }
+                    })
+                    .or_insert((i, score));
+            }
+        }
+    }
 
-    let created = client
-        .create_contact(&new_contact)
-        .await
-        .map_err(|e| format!("Failed to create contact: {}", e))?;
-    client
-        .invalidate_cache(crate::holded::client::CacheKind::Contacts)
-        .await;
-    Ok((created.id, true))
+    // Sort by score descending; cap at 3 only when name filter is active
+    let mut sorted: Vec<(usize, f64)> = matches.into_values().collect();
+    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    if params.name.is_some() {
+        sorted.truncate(3);
+    }
+
+    // Build response with matchScore
+    let result_contacts: Vec<serde_json::Value> = sorted
+        .iter()
+        .map(|(idx, score)| {
+            let mut contact_json = serde_json::to_value(&contacts[*idx])
+                .unwrap_or_else(|_| serde_json::json!({}));
+            contact_json["matchScore"] = serde_json::json!(score);
+            contact_json
+        })
+        .collect();
+
+    let count = result_contacts.len();
+    serde_json::json!({
+        "contacts": result_contacts,
+        "resultCount": count,
+    })
+    .to_string()
 }
 
 /// Resolves line items: normalizes decimals, resolves tax keys and expenses accounts.
@@ -2519,16 +2442,6 @@ mod tests {
         assert_eq!(found.unwrap().id, "id1");
     }
 
-    // 14.8: DocType → ContactType mapping tests
-    #[test]
-    fn test_contact_type_mapping() {
-        assert_eq!(contact_type_for_doc("purchase"), "supplier");
-        assert_eq!(contact_type_for_doc("purchaserefund"), "supplier");
-        assert_eq!(contact_type_for_doc("invoice"), "client");
-        assert_eq!(contact_type_for_doc("creditnote"), "client");
-        assert_eq!(contact_type_for_doc("receiptnote"), "client");
-    }
-
     // 14.9: PaidFilter mapping tests
     #[test]
     fn test_paid_filter_mapping() {
@@ -2615,7 +2528,6 @@ mod tests {
     fn test_tool_attr_methods_do_not_panic() {
         let _ = HoldedMcp::begin_invoice_upload_tool_attr();
         let _ = HoldedMcp::finish_invoice_upload_tool_attr();
-        let _ = HoldedMcp::find_or_create_supplier_tool_attr();
         let _ = HoldedMcp::calculate_tool_attr();
         let _ = HoldedMcp::list_contacts_tool_attr();
         let _ = HoldedMcp::get_contact_tool_attr();

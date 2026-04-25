@@ -56,14 +56,10 @@ This classification guides which fields are mandatory vs. optional. **ALL types 
 From the document images, identify and extract (adapt to document type — not all fields apply to all documents):
 
 1. **Issuer information** — the entity that issued the document or received the payment:
-   - Company/institution name -> `contactName`
-   - Tax ID (NIF/CIF/VAT number) -> `contactNif`
-   - Street address -> `contactAddress`
-   - City -> `contactCity`
-   - Postal code -> `contactPostalCode`
-   - Province/State -> `contactProvince`
-   - Country -> `contactCountry`
+   - Company/institution name (for contact lookup)
+   - Tax ID (NIF/CIF/VAT number) (for contact lookup)
    - For invoices: the SELLER/SUPPLIER. For SS notices: TGSS. For tax notices: AEAT. For bank charges: the bank.
+   - **Note:** These are used to look up the contact via `list_contacts`, not passed to `finish_invoice_upload` directly.
 
 2. **Document metadata:**
    - Reference number -> `supplierInvoiceNum` (MANDATORY — see extraction rules for what to use per document type)
@@ -90,7 +86,7 @@ From the document images, identify and extract (adapt to document type — not a
   - Bank extracts: statement number, transaction reference, or date range
   - Tax notices: assessment number, reference, or period
   - Last resort: use the document date (e.g., "2026-03-15"). **NEVER skip a document because it lacks a traditional invoice number.**
-- **Contact fields = ISSUER, not us.** The `contact*` fields refer to the entity that issued the document or received the payment. The buyer/payer (us) should be ignored.
+- **Contact = ISSUER, not us.** The contact is the entity that issued the document or received the payment. The buyer/payer (us) should be ignored.
   - For invoices: the SELLER/SUPPLIER/PROVEEDOR.
   - For social security: TGSS (NIF: Q2827002C).
   - For tax notices: AEAT (NIF: Q2826000H) or the relevant authority.
@@ -101,7 +97,7 @@ From the document images, identify and extract (adapt to document type — not a
 - **Taxes are fields, NOT line items.** If the document lists "I.V.A. 21%" as a separate line, do NOT create a line item for it. Put `21` in `vatPercent` on the corresponding product item. Same for retention — put it in `retentionPercent`. Note: many expense documents (social security, bank charges, government fees) have NO VAT — simply omit `vatPercent` in those cases.
 - **Reverse charge (ISP) requires TWO actions.** Some EU invoices don't charge VAT due to reverse charge / inversión sujeto pasivo (common on intra-EU services). You must do BOTH:
   1. Pass `vatPercent: "p_iva_invsuj"` on every line item — this is a composite tax key that self-assesses VAT on both sides. Do NOT pass `"0"` or omit the field.
-  2. Set the supplier's `taxOperation` to `"intra"` when calling `find_or_create_supplier`.
+  2. Set the supplier's `taxOperation` to `"intra"` via `update_contact`.
   Signs of reverse charge: "Inversión sujeto pasivo", "Reverse charge", "Art. 196 Directive 2006/112/EC", "Exento de IVA", or an EU invoice with no VAT charged.
   Note: `vatPercent` accepts either a percentage (e.g., `"21"`) or a direct tax key (e.g., `"p_iva_invsuj"`). Use `list_taxes` to discover available keys.
 - **Convert comma decimals to dots.** Write `1234.56` not `1234,56`.
@@ -114,15 +110,23 @@ These vendors omit their NIF from invoices. Use the value from this table:
 |-----------|------------|
 | Anthropic | 86-1696045 |
 
+### Contact Lookup (MANDATORY — before extraction)
+
+After quick-scanning the issuer's name and NIF from the document, **immediately look up the contact** before doing full data extraction:
+
+1. Call `list_contacts(nif="<issuer NIF>", name="<issuer name>")` — this fuzzy-matches by NIF (Levenshtein ≥ 0.80) and name (Jaro-Winkler/Sørensen-Dice ≥ 0.85).
+2. If a match is found:
+   - Note the `contactId` — you'll pass it to `finish_invoice_upload`.
+   - **Read the contact's notes.** Notes with `color: "warning"` contain vendor-specific processing instructions (e.g., "Always use expense account 'Marketing'", "This vendor uses reverse charge"). Follow these instructions during extraction.
+   - Notes with other colors are regular CRM notes — ignore them during processing.
+3. If no match is found:
+   - Call `create_contact(...)` to create a new contact with the extracted issuer data.
+   - Suggest to the user: "This is a new vendor. Consider adding a 'warning' colored note in Holded with processing instructions for future invoices from this supplier."
+   - Use the returned contact ID.
+
 ### Classify and Match
 
 Before creating the document, look up existing data to classify it correctly:
-
-#### Match the Contact
-
-Call `find_or_create_supplier` with the extracted issuer name and NIF. This searches existing contacts first (by NIF, then by name) and only creates a new one if no match is found. This avoids duplicate contacts and ensures consistent data across documents.
-
-If the contact already exists, you can rely on its stored address and tax operation — you only need to pass updated address fields if the document shows different information.
 
 #### Choose the Expense Account
 
@@ -144,18 +148,12 @@ Do NOT guess or invent account names — always consult the list and pick from w
 
 ### Phase 2: Create Document
 
-Call `finish_invoice_upload` with the extracted data:
+Call `finish_invoice_upload` with the extracted data and the `contactId` resolved during the Contact Lookup step:
 ```
 finish_invoice_upload({
   "uuid": "<uuid from phase 1>",
   "docType": "purchase",
-  "contactName": "Supplier Name",
-  "contactNif": "B12345678",
-  "contactAddress": "Calle Mayor 1",
-  "contactCity": "Madrid",
-  "contactPostalCode": "28001",
-  "contactProvince": "Madrid",
-  "contactCountry": "España",
+  "contactId": "<contactId from list_contacts or create_contact>",
   "supplierInvoiceNum": "FAC-2026-042",
   "date": "2026-02-12",
   "dueDate": "2026-03-14",
@@ -175,14 +173,12 @@ finish_invoice_upload({
 })
 ```
 
-**Note:** Country names must use exact accented forms (e.g. `España` not `Espana`).
-
 Use `docType` `"purchase"` for all expense documents (invoices, receipts, social security, bank charges, etc.) unless the document is clearly a supplier refund/credit note (`"purchaserefund"`).
 
 ## Parameter Reference
 
 - `docType`: `"purchase"` for all expense documents (invoices, receipts, social security, bank charges, etc.) or `"purchaserefund"` for supplier credit/refund notes. Sales-side types are not supported.
-- `contactNif`: Required for EU entities. Use NIF/CIF/VAT number from the document. Government bodies also have NIFs (e.g., TGSS: Q2827002C, AEAT: Q2826000H).
+- `contactId`: The contact ID resolved from `list_contacts` or `create_contact` during the Contact Lookup step. Always resolve the contact before creating the document.
 - `supplierInvoiceNum`: The document's reference number — invoice number, receipt number, liquidation reference, statement number, or other identifier as printed on the document.
 - `date` / `dueDate`: ISO 8601 format (`YYYY-MM-DD`).
 - `items[].description`: Line item description as shown on the document.
@@ -225,9 +221,9 @@ Do NOT compute VAT, discount, or retention amounts manually — the server appli
 
 - **Missing NIF**: Check the special-case table above first. Then use `list_contacts` to search by name. For non-EU suppliers, generate a dummy NIF (`B000000XX`) — see extraction rules above.
 - **Multi-page documents**: Examine ALL pages returned by `begin_invoice_upload`. NIFs and addresses often appear on page 2+ or in footers.
-- **Ambiguous contacts**: Use `find_or_create_supplier` for automated lookup/creation, or `list_contacts` to investigate manually.
+- **Ambiguous contacts**: Use `list_contacts` with `nif` and/or `name` to investigate. If no match, create the contact with `create_contact`.
 - **Tax percentages**: If unsure which tax keys exist, use `list_taxes` to verify available tax keys before submission. The server will reject unmatched percentages with a clear error.
-- **Reverse charge / Inversión sujeto pasivo**: For intra-EU invoices with no VAT charged, you MUST do both: (1) pass `vatPercent: "p_iva_invsuj"` on every line item (this composite tax key handles the self-assessment on both sides), and (2) set the supplier's `taxOperation` to `"intra"` via `find_or_create_supplier`. Valid `taxOperation` values: `general`, `intra`, `impexp`, `nosujeto`, `receq`, `exento`.
+- **Reverse charge / Inversión sujeto pasivo**: For intra-EU invoices with no VAT charged, you MUST do both: (1) pass `vatPercent: "p_iva_invsuj"` on every line item (this composite tax key handles the self-assessment on both sides), and (2) set the supplier's `taxOperation` to `"intra"` via `update_contact`. Valid `taxOperation` values: `general`, `intra`, `impexp`, `nosujeto`, `receq`, `exento`.
 - **Multi-currency**: Set `currency` to the document's currency (e.g., `"usd"`). The server automatically fetches the historical exchange rate for the document date and passes it to Holded as `currencyChange`. The rate is included in the creation result.
 
 ## Document-Type-Specific Hints

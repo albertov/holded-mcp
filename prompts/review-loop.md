@@ -74,6 +74,10 @@ Compare the PDF's issuer information against the stored contact:
 | Country | Issuer address | `billAddress.country` |
 | Tax operation | Intra-EU / reverse charge indicators | `taxOperation` |
 
+**Warning notes check:**
+- Check if the contact has notes with `color: "warning"`. These contain vendor-specific processing instructions (e.g., "Always use expense account 'Marketing'", "This vendor uses reverse charge").
+- If warning notes exist, verify the document was processed according to those instructions — flag mismatches as discrepancies (e.g., wrong expense account, missing reverse charge treatment).
+
 **Tax operation check:**
 - If the PDF shows intra-EU reverse charge indicators ("Inversión sujeto pasivo", "Reverse charge", "Art. 196 Directive 2006/112/EC"), `taxOperation` should be `"intra"`.
 - If the issuer is non-EU (import), `taxOperation` should be `"impexp"`.

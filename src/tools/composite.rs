@@ -26,19 +26,8 @@ pub struct PendingRecreate {
 pub struct FinishInvoiceParams {
     pub uuid: String,
     pub doc_type: String,
-    pub contact_name: String,
-    #[serde(default)]
-    pub contact_nif: Option<String>,
-    #[serde(default)]
-    pub contact_address: Option<String>,
-    #[serde(default)]
-    pub contact_city: Option<String>,
-    #[serde(default)]
-    pub contact_postal_code: Option<String>,
-    #[serde(default)]
-    pub contact_province: Option<String>,
-    #[serde(default)]
-    pub contact_country: Option<String>,
+    /// Holded contact ID. Must be resolved via list_contacts + create_contact before calling.
+    pub contact_id: String,
     /// The supplier's original invoice number as printed on the invoice. Every
     /// real invoice has a number — this field is mandatory.
     pub supplier_invoice_num: String,
@@ -83,32 +72,10 @@ pub struct FinishInvoiceResult {
     pub invoice_num: String,
     pub supplier_invoice_num: String,
     pub contact_id: String,
-    pub contact_created: bool,
     pub total: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email_sent: Option<bool>,
     pub warnings: Vec<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct FindOrCreateSupplierParams {
-    pub nif: String,
-    pub name: String,
-    #[serde(default)]
-    pub address: Option<String>,
-    #[serde(default)]
-    pub city: Option<String>,
-    #[serde(default)]
-    pub postal_code: Option<String>,
-    #[serde(default)]
-    pub province: Option<String>,
-    #[serde(default)]
-    pub country: Option<String>,
-    #[serde(default)]
-    pub tax_operation: Option<String>,
-    #[serde(default)]
-    pub default_expenses_account: Option<String>,
 }
 
 // -- Begin Recreate --
@@ -142,15 +109,6 @@ pub struct UpdateDocumentParams {
     pub expenses_account: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FindOrCreateSupplierResult {
-    pub id: String,
-    pub name: String,
-    pub code: String,
-    pub is_new: bool,
-}
-
 // -- Finish Recreate --
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -160,19 +118,8 @@ pub struct FinishRecreateParams {
     pub uuid: String,
     /// Document type: "purchase" or "purchaserefund"
     pub doc_type: String,
-    pub contact_name: String,
-    #[serde(default)]
-    pub contact_nif: Option<String>,
-    #[serde(default)]
-    pub contact_address: Option<String>,
-    #[serde(default)]
-    pub contact_city: Option<String>,
-    #[serde(default)]
-    pub contact_postal_code: Option<String>,
-    #[serde(default)]
-    pub contact_province: Option<String>,
-    #[serde(default)]
-    pub contact_country: Option<String>,
+    /// Holded contact ID. Must be resolved via list_contacts + create_contact before calling.
+    pub contact_id: String,
     #[serde(default)]
     pub supplier_invoice_num: Option<String>,
     pub date: String,
@@ -197,13 +144,7 @@ pub struct FinishRecreateParams {
 /// Common input for the shared create-verify-attach pipeline.
 pub(crate) struct DocumentCreationInput {
     pub doc_type: String,
-    pub contact_name: String,
-    pub contact_nif: Option<String>,
-    pub contact_address: Option<String>,
-    pub contact_city: Option<String>,
-    pub contact_postal_code: Option<String>,
-    pub contact_province: Option<String>,
-    pub contact_country: Option<String>,
+    pub contact_id: String,
     pub supplier_invoice_num: Option<String>,
     pub date: String,
     pub due_date: Option<String>,
@@ -222,7 +163,6 @@ pub(crate) struct DocumentCreationResult {
     pub doc_id: String,
     pub invoice_num: String,
     pub contact_id: String,
-    pub contact_created: bool,
     pub total: String,
     pub warnings: Vec<String>,
     pub currency_change: Option<f64>,

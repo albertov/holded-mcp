@@ -150,6 +150,7 @@ async fn mount_contacts_page2(server: &MockServer, expect_count: u64) {
         .await;
 }
 
+#[allow(dead_code)]
 async fn mount_search_contact_existing(
     server: &MockServer,
     contact: serde_json::Value,
@@ -159,6 +160,7 @@ async fn mount_search_contact_existing(
     mount_contacts_page2(server, count).await;
 }
 
+#[allow(dead_code)]
 async fn mount_search_contact_new(server: &MockServer, count: u64) {
     mount_contacts_page1(server, json!([]), count).await;
 }
@@ -309,20 +311,6 @@ async fn test_finish_invoice_existing_contact() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_existing(
-        &server,
-        json!([
-            {
-                "id": "contact123",
-                "name": "Test Supplier",
-                "code": "ES12345678",
-                "type": "supplier"
-            }
-        ]),
-        1,
-    )
-    .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -335,7 +323,7 @@ async fn test_finish_invoice_existing_contact() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc123",
             "invoiceNum": "P-0001",
-            "contactId": "contact123",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "total": "121.00",
             "items": []
@@ -350,7 +338,7 @@ async fn test_finish_invoice_existing_contact() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc123",
             "docNumber": "P-0001",
-            "contact": "contact123",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 100.0,
             "products": [{"name": "Test item", "price": 100.0, "units": 1}]
@@ -372,13 +360,7 @@ async fn test_finish_invoice_existing_contact() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Test Supplier".to_string(),
-            contact_nif: Some("ES12345678".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "SUP-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -412,20 +394,6 @@ async fn test_finish_invoice_new_contact() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "new-contact-123",
-            "name": "New Supplier",
-            "code": "ES99999999",
-            "type": "supplier"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -438,7 +406,7 @@ async fn test_finish_invoice_new_contact() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc456",
             "invoiceNum": "P-0002",
-            "contactId": "new-contact-123",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "total": "100.00",
             "items": []
@@ -453,7 +421,7 @@ async fn test_finish_invoice_new_contact() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc456",
             "docNumber": "P-0002",
-            "contact": "new-contact-123",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 100.0,
             "products": [{"name": "Test item", "price": 100.0, "units": 1}]
@@ -475,13 +443,7 @@ async fn test_finish_invoice_new_contact() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "New Supplier".to_string(),
-            contact_nif: Some("ES99999999".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -505,27 +467,15 @@ async fn test_finish_invoice_new_contact() {
     assert!(result.contains("doc456") || result.contains("P-0002"));
 }
 
-// 15.8b: Test finish_invoice_upload sends contactCode and contactName fallbacks
+// 15.8b: Test finish_invoice_upload sends contactId directly (no contactCode/contactName)
 #[tokio::test]
-async fn test_finish_invoice_sends_contact_fallbacks() {
+async fn test_finish_invoice_sends_contact_id_directly() {
     let server = mock_server().await;
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client, None);
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
-
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "fallback-contact",
-            "status": 1
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
 
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
@@ -534,18 +484,16 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
         .mount(&server)
         .await;
 
-    // Verify the document creation POST includes contactCode and contactName
+    // Verify the document creation POST includes contactId directly
     Mock::given(method("POST"))
         .and(path("/api/invoicing/v1/documents/purchase"))
         .and(body_partial_json(json!({
-            "contactId": "fallback-contact",
-            "contactCode": "B12345678",
-            "contactName": "Fallback Supplier"
+            "contactId": "test-contact-id"
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-fallback",
             "invoiceNum": "P-FALL",
-            "contactId": "fallback-contact",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "items": []
         })))
@@ -581,13 +529,7 @@ async fn test_finish_invoice_sends_contact_fallbacks() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Fallback Supplier".to_string(),
-            contact_nif: Some("B12345678".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -624,20 +566,6 @@ async fn test_finish_invoice_partial_failure() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-err",
-            "name": "Error Supplier",
-            "code": "ES00000001",
-            "type": "supplier"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -650,7 +578,7 @@ async fn test_finish_invoice_partial_failure() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-err",
             "invoiceNum": "P-0003",
-            "contactId": "contact-err",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "total": "100.00",
             "items": []
@@ -665,7 +593,7 @@ async fn test_finish_invoice_partial_failure() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-err",
             "docNumber": "P-0003",
-            "contact": "contact-err",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 100.0,
             "products": [{"name": "Test item", "price": 100.0, "units": 1}]
@@ -687,13 +615,7 @@ async fn test_finish_invoice_partial_failure() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Error Supplier".to_string(),
-            contact_nif: Some("ES00000001".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -727,20 +649,6 @@ async fn test_finish_invoice_numbering_series() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-series",
-            "name": "Series Supplier",
-            "code": "ES00000002",
-            "type": "supplier"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -769,7 +677,7 @@ async fn test_finish_invoice_numbering_series() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-series",
             "invoiceNum": "P-0101",
-            "contactId": "contact-series",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "total": "100.00",
             "items": []
@@ -784,7 +692,7 @@ async fn test_finish_invoice_numbering_series() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-series",
             "docNumber": "P-0101",
-            "contact": "contact-series",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 100.0,
             "products": [{"name": "Test item", "price": 100.0, "units": 1}]
@@ -806,13 +714,7 @@ async fn test_finish_invoice_numbering_series() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Series Supplier".to_string(),
-            contact_nif: Some("ES00000002".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -847,13 +749,7 @@ async fn test_finish_invoice_rejects_sales_doc_type() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "invoice".to_string(),
-            contact_name: "Test".to_string(),
-            contact_nif: None,
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -870,181 +766,6 @@ async fn test_finish_invoice_rejects_sales_doc_type() {
     assert!(
         result.contains("Unsupported docType") && result.contains("invoice"),
         "should reject 'invoice' docType: {result}"
-    );
-}
-
-// 15.12: Test find_or_create_supplier existing
-#[tokio::test]
-async fn test_find_or_create_supplier_existing() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client, None);
-
-    mount_search_contact_existing(
-        &server,
-        json!([
-            {
-                "id": "existing-123",
-                "name": "Existing Supplier",
-                "code": "ES11111111",
-                "type": "supplier"
-            }
-        ]),
-        1,
-    )
-    .await;
-
-    let result = mcp
-        .find_or_create_supplier(holded_mcp::tools::composite::FindOrCreateSupplierParams {
-            nif: "ES11111111".to_string(),
-            name: "Existing Supplier".to_string(),
-            address: None,
-            city: None,
-            postal_code: None,
-            province: None,
-            country: None,
-            tax_operation: None,
-            default_expenses_account: None,
-        })
-        .await;
-
-    assert!(result.contains("existing-123"));
-    assert!(result.contains("is_new") && result.contains("false"));
-}
-
-// 15.13: Test find_or_create_supplier new
-#[tokio::test]
-async fn test_find_or_create_supplier_new() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client, None);
-
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "new-supplier-456",
-            "name": "New Supplier",
-            "code": "ES22222222",
-            "type": "supplier"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    let result = mcp
-        .find_or_create_supplier(holded_mcp::tools::composite::FindOrCreateSupplierParams {
-            nif: "ES22222222".to_string(),
-            name: "New Supplier".to_string(),
-            address: Some("Calle Mayor 1".to_string()),
-            city: Some("Madrid".to_string()),
-            postal_code: Some("28001".to_string()),
-            province: Some("Madrid".to_string()),
-            country: Some("ES".to_string()),
-            tax_operation: None,
-            default_expenses_account: Some("Services".to_string()),
-        })
-        .await;
-
-    assert!(result.contains("new-supplier-456"));
-    assert!(result.contains("is_new") && result.contains("true"));
-}
-
-// 15.13b: find_or_create_supplier uses input params when API returns minimal response
-#[tokio::test]
-async fn test_find_or_create_supplier_returns_input_params_for_new() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client, None);
-
-    mount_search_contact_new(&server, 2).await;
-
-    // API returns only _id — no name, no code (simulates real Holded behavior)
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "new-id-789"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    let result = mcp
-        .find_or_create_supplier(holded_mcp::tools::composite::FindOrCreateSupplierParams {
-            nif: "ES33333333".to_string(),
-            name: "Acme Corp".to_string(),
-            address: None,
-            city: None,
-            postal_code: None,
-            province: None,
-            country: None,
-            tax_operation: None,
-            default_expenses_account: None,
-        })
-        .await;
-
-    let parsed: serde_json::Value =
-        serde_json::from_str(&result).expect("result should be valid JSON");
-    assert_eq!(parsed["is_new"], true);
-    assert_eq!(
-        parsed["name"], "Acme Corp",
-        "should return input name, not API null"
-    );
-    assert_eq!(
-        parsed["code"], "ES33333333",
-        "should return input NIF, not API null"
-    );
-    assert!(parsed["id"].is_string(), "should return API-assigned id");
-}
-
-// 15.13c: find_or_create_supplier falls back to name search when NIF not found
-#[tokio::test]
-async fn test_find_or_create_supplier_name_fallback() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client, None);
-
-    // Mount contacts: NIF won't match, but name will (with different accent)
-    mount_search_contact_existing(
-        &server,
-        json!([
-            {
-                "id": "name-match-456",
-                "name": "Canal de Isabel II",
-                "code": "DIFFERENT-NIF",
-                "type": "supplier"
-            }
-        ]),
-        // Called twice: once for NIF search (no match), once for name search
-        2,
-    )
-    .await;
-
-    // No POST to /contacts should happen — supplier already exists by name
-    let result = mcp
-        .find_or_create_supplier(holded_mcp::tools::composite::FindOrCreateSupplierParams {
-            nif: "A86488087".to_string(),
-            name: "Canal de Isabel II".to_string(),
-            address: None,
-            city: None,
-            postal_code: None,
-            province: None,
-            country: None,
-            tax_operation: None,
-            default_expenses_account: None,
-        })
-        .await;
-
-    let parsed: serde_json::Value =
-        serde_json::from_str(&result).expect("result should be valid JSON");
-    assert_eq!(
-        parsed["id"], "name-match-456",
-        "should find existing supplier by name when NIF doesn't match"
-    );
-    assert_eq!(
-        parsed["is_new"], false,
-        "should not create a new supplier when found by name"
     );
 }
 
@@ -1136,20 +857,6 @@ async fn test_field_mappings() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-map",
-            "name": "Map Supplier",
-            "code": "ES33333333",
-            "type": "supplier"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -1165,7 +872,7 @@ async fn test_field_mappings() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-map",
             "invoiceNum": "P-0004",
-            "contactId": "contact-map",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "total": "100.00",
             "items": []
@@ -1180,7 +887,7 @@ async fn test_field_mappings() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-map",
             "docNumber": "P-0004",
-            "contact": "contact-map",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 100.0,
             "products": [{"name": "Service A", "price": 50.0, "units": 2}]
@@ -1202,13 +909,7 @@ async fn test_field_mappings() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Map Supplier".to_string(),
-            contact_nif: Some("ES33333333".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "SUP-002".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1243,13 +944,7 @@ async fn test_finish_invoice_rejects_creditnote() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "creditnote".to_string(),
-            contact_name: "Test".to_string(),
-            contact_nif: None,
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1279,20 +974,6 @@ async fn test_finish_invoice_invalid_numbering_series() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-invalid-series",
-            "name": "Invalid Series Supplier",
-            "code": "ES55555555",
-            "type": "supplier"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -1319,13 +1000,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Invalid Series Supplier".to_string(),
-            contact_nif: Some("ES55555555".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1362,13 +1037,7 @@ async fn test_send_email_purchase_error() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Test".to_string(),
-            contact_nif: Some("ES00000000".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1398,20 +1067,6 @@ async fn test_finish_invoice_purchaserefund() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "contact-refund",
-            "name": "Refund Supplier",
-            "code": "ES66666666",
-            "type": "supplier"
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -1424,7 +1079,7 @@ async fn test_finish_invoice_purchaserefund() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-refund",
             "invoiceNum": "PR-0001",
-            "contactId": "contact-refund",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "total": "50.00",
             "items": []
@@ -1441,7 +1096,7 @@ async fn test_finish_invoice_purchaserefund() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-refund",
             "docNumber": "PR-0001",
-            "contact": "contact-refund",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 50.0,
             "products": [{"name": "Refund item", "price": 50.0, "units": 1}]
@@ -1463,13 +1118,7 @@ async fn test_finish_invoice_purchaserefund() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchaserefund".to_string(),
-            contact_name: "Refund Supplier".to_string(),
-            contact_nif: Some("ES66666666".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "SUP-REF-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1504,13 +1153,7 @@ async fn test_finish_invoice_rejects_estimate() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "estimate".to_string(),
-            contact_name: "Test".to_string(),
-            contact_nif: None,
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1543,13 +1186,7 @@ async fn test_finish_invoice_rejects_receiptnote() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "receiptnote".to_string(),
-            contact_name: "Test".to_string(),
-            contact_nif: None,
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1579,31 +1216,13 @@ async fn test_session_survives_failed_finish() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    // Mount contacts returning empty (no match), then creation fails with 500
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"error": "internal"})))
-        .mount(&server)
-        .await;
-
-    // Attempt finish — should fail on contact creation
+    // No taxes mock — finish will fail when trying to list taxes (404)
+    // This tests that the session survives a failed finish attempt
     let result = mcp
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Test Supplier".to_string(),
-            contact_nif: Some("ES99999999".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "TEST-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1677,19 +1296,6 @@ async fn test_finish_invoice_comma_decimal_normalization() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    // Contact search → empty (triggers creation)
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "c1",
-            "status": 1
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
@@ -1716,7 +1322,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-comma",
             "invoiceNum": "P-COMMA",
-            "contactId": "c1",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "items": []
         })))
@@ -1729,7 +1335,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-comma",
             "docNumber": "P-COMMA",
-            "contact": "c1",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 36.99,
             "products": [{"name": "Test item", "price": 30.57, "units": 1}]
@@ -1751,13 +1357,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Comma Supplier".to_string(),
-            contact_nif: Some("ES11111111".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "COMMA-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1803,20 +1403,6 @@ async fn test_finish_invoice_verification_mismatch() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_existing(
-        &server,
-        json!([
-            {
-                "id": "contact-ver",
-                "name": "Verification Supplier",
-                "code": "ES44444444",
-                "type": "supplier"
-            }
-        ]),
-        1,
-    )
-    .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
@@ -1839,7 +1425,7 @@ async fn test_finish_invoice_verification_mismatch() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-bad",
             "invoiceNum": "P-BAD",
-            "contactId": "contact-ver",
+            "contactId": "test-contact-id",
             "date": 1700000000,
             "items": []
         })))
@@ -1868,13 +1454,7 @@ async fn test_finish_invoice_verification_mismatch() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Verification Supplier".to_string(),
-            contact_nif: Some("ES44444444".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "VER-001".to_string(),
             date: "2026-01-15".to_string(),
             due_date: None,
@@ -1903,109 +1483,6 @@ async fn test_finish_invoice_verification_mismatch() {
     assert!(
         result.contains("doc-bad"),
         "should include doc_id 'doc-bad': {result}"
-    );
-}
-
-// -- contact_created true --
-
-#[tokio::test]
-async fn test_finish_invoice_contact_created_true() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client, None);
-
-    let uuid = uuid::Uuid::new_v4();
-    mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
-
-    mount_search_contact_new(&server, 2).await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/contacts"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "new-contact-cc",
-            "status": 1
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/taxes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path("/api/invoicing/v1/documents/purchase"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "doc-cc",
-            "invoiceNum": "P-CC",
-            "contactId": "new-contact-cc",
-            "date": 1700000000,
-            "items": []
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-cc"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "doc-cc",
-            "docNumber": "P-CC",
-            "contact": "new-contact-cc",
-            "date": 1700000000,
-            "total": 100.0,
-            "products": [{"name": "Item", "price": 100.0, "units": 1}]
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    Mock::given(method("POST"))
-        .and(path_regex(
-            r"/api/invoicing/v1/documents/purchase/doc-cc/attach",
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    let result = mcp
-        .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_name: "New CC Supplier".to_string(),
-            contact_nif: Some("ES77777777".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
-            supplier_invoice_num: "CC-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                vat_percent: None,
-                retention_percent: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        })
-        .await;
-
-    assert!(
-        result.contains("\"contact_created\":true"),
-        "should contain contact_created:true: {result}"
     );
 }
 
@@ -3336,18 +2813,6 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_existing(
-        &server,
-        json!([{
-            "id": "c1",
-            "name": "Supplier",
-            "code": "B11111111",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -3364,7 +2829,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-acd",
             "invoiceNum": "P-ACD",
-            "contactId": "c1"
+            "contactId": "test-contact-id"
         })))
         .expect(1)
         .mount(&server)
@@ -3375,7 +2840,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-acd",
             "docNumber": "P-ACD",
-            "contact": "c1",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 100.0,
             "products": [{"name": "Item", "price": 100.0, "units": 1}]
@@ -3395,13 +2860,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Supplier".to_string(),
-            contact_nif: Some("B11111111".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "INV-ACD".to_string(),
             date: "2026-03-01".to_string(),
             due_date: None,
@@ -3440,18 +2899,6 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_existing(
-        &server,
-        json!([{
-            "id": "c1",
-            "name": "Supplier",
-            "code": "B22222222",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -3480,7 +2927,7 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-ea",
             "invoiceNum": "P-EA",
-            "contactId": "c1"
+            "contactId": "test-contact-id"
         })))
         .expect(1)
         .mount(&server)
@@ -3491,7 +2938,7 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-ea",
             "docNumber": "P-EA",
-            "contact": "c1",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 50.0,
             "products": [{"name": "SaaS License", "price": 50.0, "units": 1, "account": "ea-software"}]
@@ -3511,13 +2958,7 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Supplier".to_string(),
-            contact_nif: Some("B22222222".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "INV-EA".to_string(),
             date: "2026-03-01".to_string(),
             due_date: None,
@@ -3555,18 +2996,6 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_existing(
-        &server,
-        json!([{
-            "id": "c1",
-            "name": "Supplier",
-            "code": "B33333333",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -3589,7 +3018,7 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-mismatch",
             "invoiceNum": "P-MM",
-            "contactId": "c1"
+            "contactId": "test-contact-id"
         })))
         .expect(1)
         .mount(&server)
@@ -3601,7 +3030,7 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-mismatch",
             "docNumber": "P-MM",
-            "contact": "c1",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 50.0,
             "products": [{"name": "SaaS License", "price": 50.0, "units": 1, "account": "ea-supplies"}]
@@ -3614,13 +3043,7 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Supplier".to_string(),
-            contact_nif: Some("B33333333".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "INV-MM".to_string(),
             date: "2026-03-01".to_string(),
             due_date: None,
@@ -3759,18 +3182,6 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
-    mount_search_contact_existing(
-        &server,
-        json!([{
-            "id": "c1",
-            "name": "Supplier",
-            "code": "B44444444",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
-
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
@@ -3787,7 +3198,7 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-disc",
             "invoiceNum": "P-DISC",
-            "contactId": "c1"
+            "contactId": "test-contact-id"
         })))
         .expect(1)
         .mount(&server)
@@ -3798,7 +3209,7 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "doc-disc",
             "docNumber": "P-DISC",
-            "contact": "c1",
+            "contact": "test-contact-id",
             "date": 1700000000,
             "total": 90.0,
             "products": [{"name": "Discounted Item", "price": 100.0, "units": 1, "discount": 10}]
@@ -3818,13 +3229,7 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
         .finish_invoice_upload(holded_mcp::tools::composite::FinishInvoiceParams {
             uuid: uuid.to_string(),
             doc_type: "purchase".to_string(),
-            contact_name: "Supplier".to_string(),
-            contact_nif: Some("B44444444".to_string()),
-            contact_address: None,
-            contact_city: None,
-            contact_postal_code: None,
-            contact_province: None,
-            contact_country: None,
+            contact_id: "test-contact-id".to_string(),
             supplier_invoice_num: "INV-DISC".to_string(),
             date: "2026-03-01".to_string(),
             due_date: None,
@@ -4068,13 +3473,7 @@ fn sample_finish_recreate_params(
     holded_mcp::tools::composite::FinishRecreateParams {
         uuid: uuid.to_string(),
         doc_type: "purchase".to_string(),
-        contact_name: "Correct Supplier".to_string(),
-        contact_nif: Some("ES12345678".to_string()),
-        contact_address: None,
-        contact_city: None,
-        contact_postal_code: None,
-        contact_province: None,
-        contact_country: None,
+        contact_id: "test-contact-id".to_string(),
         supplier_invoice_num: Some("INV-001".to_string()),
         date: "2024-10-21".to_string(),
         due_date: None,
@@ -4097,19 +3496,6 @@ fn sample_finish_recreate_params(
 /// Mount standard mocks for the finish_recreate pipeline:
 /// contacts search, taxes, document creation, verification read-back, PDF attach
 async fn mount_finish_recreate_success_mocks(server: &MockServer) {
-    // Contact search — existing contact found
-    mount_search_contact_existing(
-        server,
-        json!([{
-            "id": "contact123",
-            "name": "Correct Supplier",
-            "code": "ES12345678",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
-
     // Taxes
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
@@ -4136,7 +3522,7 @@ async fn mount_finish_recreate_success_mocks(server: &MockServer) {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "new-doc-id",
             "docNumber": "F-0042",
-            "contact": "contact123",
+            "contact": "test-contact-id",
             "date": 1729468800,
             "total": "2575.00",
             "products": [{"name": "Tax preparation", "price": 2575.0, "units": 1}]
@@ -4187,7 +3573,7 @@ async fn test_finish_recreate_full_flow() {
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
     assert_eq!(parsed["doc_id"], "new-doc-id");
     assert_eq!(parsed["invoice_num"], "F-0042");
-    assert_eq!(parsed["contact_id"], "contact123");
+    assert_eq!(parsed["contact_id"], "test-contact-id");
     assert_eq!(parsed["old_document_id"], "old-doc-id");
     assert_eq!(parsed["old_document_deleted"], true);
     assert!(
@@ -4205,19 +3591,6 @@ async fn test_finish_recreate_creation_fails_old_not_deleted() {
 
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
-
-    // Contact search
-    mount_search_contact_existing(
-        &server,
-        json!([{
-            "id": "contact123",
-            "name": "Correct Supplier",
-            "code": "ES12345678",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
 
     // Taxes
     Mock::given(method("GET"))
@@ -4263,19 +3636,6 @@ async fn test_finish_recreate_verification_fails_old_not_deleted() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
 
-    // Contact search
-    mount_search_contact_existing(
-        &server,
-        json!([{
-            "id": "contact123",
-            "name": "Correct Supplier",
-            "code": "ES12345678",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
-
     // Taxes
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
@@ -4302,7 +3662,7 @@ async fn test_finish_recreate_verification_fails_old_not_deleted() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "new-doc-id",
             "docNumber": "F-0042",
-            "contact": "contact123",
+            "contact": "test-contact-id",
             "date": 1729468800,
             "total": "0",
             "products": []
@@ -4433,19 +3793,6 @@ async fn test_finish_recreate_currency_tolerance_accepts_holded_rounding() {
     let uuid = uuid::Uuid::new_v4();
     mcp.insert_pending_recreate_sync(sample_pending_recreate(uuid));
 
-    // Contact search
-    mount_search_contact_existing(
-        &server,
-        json!([{
-            "id": "contact123",
-            "name": "Correct Supplier",
-            "code": "ES12345678",
-            "type": "supplier"
-        }]),
-        1,
-    )
-    .await;
-
     // Taxes
     Mock::given(method("GET"))
         .and(path("/api/invoicing/v1/taxes"))
@@ -4475,7 +3822,7 @@ async fn test_finish_recreate_currency_tolerance_accepts_holded_rounding() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "id": "new-doc-id",
             "docNumber": "F-0042",
-            "contact": "contact123",
+            "contact": "test-contact-id",
             "date": 1729468800,
             "total": "2380.59",
             "currency": "USD",
@@ -4520,5 +3867,418 @@ async fn test_finish_recreate_currency_tolerance_accepts_holded_rounding() {
     assert!(
         !result.contains("VERIFICATION FAILED"),
         "should not fail verification with ~0.15% currency rounding drift: {result}"
+    );
+}
+
+// ---------------------------------------------------------------
+// list_contacts fuzzy filtering: NIF
+// ---------------------------------------------------------------
+
+fn sample_contacts_for_fuzzy() -> serde_json::Value {
+    json!([
+        {
+            "id": "contact-1",
+            "name": "IBERDROLA CLIENTES, S.A.U.",
+            "code": "A95758389",
+            "nif": "A-95.758.389",
+            "type": "supplier"
+        },
+        {
+            "id": "contact-2",
+            "name": "Acme Consulting SL",
+            "code": "B12345678",
+            "nif": "B12345678",
+            "type": "supplier"
+        },
+        {
+            "id": "contact-3",
+            "name": "Tesorería General de la Seguridad Social",
+            "code": "Q2827002C",
+            "nif": "Q2827002C",
+            "type": "supplier"
+        },
+        {
+            "id": "contact-4",
+            "name": "Anthropic",
+            "code": "B00000001",
+            "nif": "86-1696045",
+            "type": "supplier"
+        },
+        {
+            "id": "contact-5",
+            "name": "Random Corp Ltd",
+            "code": "X99999999",
+            "nif": "X99999999",
+            "type": "supplier"
+        }
+    ])
+}
+
+#[tokio::test]
+async fn test_list_contacts_nif_exact_match() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Mount contacts with formatting differences from query
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // Search with normalized NIF (no dashes/dots) — should match "A-95.758.389" at score 1.0
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: Some("A95758389".to_string()),
+            name: None,
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["resultCount"], 1, "result: {result}");
+    assert_eq!(
+        parsed["contacts"][0]["id"], "contact-1",
+        "should match Iberdrola by NIF: {result}"
+    );
+    let score = parsed["contacts"][0]["matchScore"].as_f64().unwrap();
+    assert!(
+        (score - 1.0).abs() < 0.01,
+        "exact NIF match should have score ~1.0, got {score}: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_nif_single_digit_typo() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // One digit wrong in a 9-char NIF: Levenshtein distance = 1, score ≈ 0.89
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: Some("B12345679".to_string()), // last digit 9 instead of 8
+            name: None,
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["resultCount"], 1, "should catch single-digit typo: {result}");
+    assert_eq!(
+        parsed["contacts"][0]["id"], "contact-2",
+        "should match Acme by fuzzy NIF: {result}"
+    );
+    let score = parsed["contacts"][0]["matchScore"].as_f64().unwrap();
+    assert!(
+        score >= 0.80 && score < 1.0,
+        "typo match score should be in [0.80, 1.0), got {score}: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_nif_country_prefix_stripped() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // Query with ES prefix — should be stripped and match "B12345678"
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: Some("ESB12345678".to_string()),
+            name: None,
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["resultCount"], 1, "should match after stripping country prefix: {result}");
+    assert_eq!(
+        parsed["contacts"][0]["id"], "contact-2",
+        "should match Acme with ES prefix stripped: {result}"
+    );
+    let score = parsed["contacts"][0]["matchScore"].as_f64().unwrap();
+    assert!(
+        (score - 1.0).abs() < 0.01,
+        "should be exact match after normalization, got {score}: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_nif_no_match() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // Completely different NIF — no match
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: Some("Z00000000".to_string()),
+            name: None,
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["resultCount"], 0, "should return empty for non-matching NIF: {result}");
+    assert!(
+        parsed["contacts"].as_array().unwrap().is_empty(),
+        "contacts array should be empty: {result}"
+    );
+}
+
+// ---------------------------------------------------------------
+// list_contacts fuzzy filtering: Name
+// ---------------------------------------------------------------
+
+#[tokio::test]
+async fn test_list_contacts_name_case_insensitive() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // lowercase query should match uppercase stored name
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("anthropic".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["resultCount"], 1, "should match case-insensitive: {result}");
+    assert_eq!(
+        parsed["contacts"][0]["id"], "contact-4",
+        "should match Anthropic: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_name_legal_suffix_stripped() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // Query without legal suffix should match contact with suffix
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("Iberdrola Clientes".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert!(parsed["resultCount"].as_u64().unwrap() >= 1, "should match after suffix stripping: {result}");
+
+    let contacts = parsed["contacts"].as_array().unwrap();
+    let iberdrola = contacts
+        .iter()
+        .find(|c| c["id"] == "contact-1")
+        .expect("should include Iberdrola in results");
+    assert!(
+        iberdrola["matchScore"].as_f64().unwrap() >= 0.85,
+        "should have score ≥ 0.85: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_name_below_threshold() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // Completely different name — no match
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("Totally Unrelated Company".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(
+        parsed["resultCount"], 0,
+        "should return empty for below-threshold name: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_name_top_3_cap() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Create 5 contacts with very similar names
+    let many_similar = json!([
+        { "id": "sim-1", "name": "Consulting Group Alpha", "type": "supplier" },
+        { "id": "sim-2", "name": "Consulting Group Beta", "type": "supplier" },
+        { "id": "sim-3", "name": "Consulting Group Gamma", "type": "supplier" },
+        { "id": "sim-4", "name": "Consulting Group Delta", "type": "supplier" },
+        { "id": "sim-5", "name": "Consulting Group Epsilon", "type": "supplier" }
+    ]);
+
+    mount_contacts_page1(&server, many_similar, 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("Consulting Group".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let count = parsed["resultCount"].as_u64().unwrap();
+    assert!(
+        count <= 3,
+        "name filter should cap results at 3, got {count}: {result}"
+    );
+}
+
+// ---------------------------------------------------------------
+// list_contacts fuzzy filtering: OR semantics
+// ---------------------------------------------------------------
+
+#[tokio::test]
+async fn test_list_contacts_or_different_contacts() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // NIF matches Acme (B12345678), name matches Anthropic
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: Some("B12345678".to_string()),
+            name: Some("Anthropic".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let contacts = parsed["contacts"].as_array().unwrap();
+    let ids: Vec<&str> = contacts.iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert!(
+        ids.contains(&"contact-2"),
+        "should include Acme matched by NIF: {result}"
+    );
+    assert!(
+        ids.contains(&"contact-4"),
+        "should include Anthropic matched by name: {result}"
+    );
+    assert_eq!(
+        parsed["resultCount"],
+        contacts.len(),
+        "resultCount should match actual count: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_or_same_contact_deduplicated() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    mount_contacts_page1(&server, sample_contacts_for_fuzzy(), 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // Both NIF and name match the same contact (Acme)
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: Some("B12345678".to_string()),
+            name: Some("Acme Consulting".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let contacts = parsed["contacts"].as_array().unwrap();
+    let acme_matches: Vec<_> = contacts
+        .iter()
+        .filter(|c| c["id"] == "contact-2")
+        .collect();
+    assert_eq!(
+        acme_matches.len(),
+        1,
+        "same contact matched by both filters should appear only once: {result}"
+    );
+    // The deduplicated entry should keep the higher score
+    let score = acme_matches[0]["matchScore"].as_f64().unwrap();
+    assert!(
+        score >= 0.85,
+        "deduplicated score should be the higher of the two, got {score}: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_nif_returns_all_above_threshold() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Create 5 contacts with NIFs that differ by only the last digit (all within threshold)
+    // Note: ContactResponse.nif is deserialized from "code" via #[serde(rename = "code")]
+    let similar_nifs = json!([
+        { "id": "nif-1", "name": "Company A", "code": "B12345671", "type": "supplier" },
+        { "id": "nif-2", "name": "Company B", "code": "B12345672", "type": "supplier" },
+        { "id": "nif-3", "name": "Company C", "code": "B12345673", "type": "supplier" },
+        { "id": "nif-4", "name": "Company D", "code": "B12345674", "type": "supplier" },
+        { "id": "nif-5", "name": "Company E", "code": "B12345675", "type": "supplier" }
+    ]);
+
+    mount_contacts_page1(&server, similar_nifs, 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    // NIF-only query — should return ALL matches, not capped at 3
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: Some("B12345670".to_string()),
+            name: None,
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let count = parsed["resultCount"].as_u64().unwrap();
+    assert!(
+        count > 3,
+        "NIF-only filter should return ALL matches above threshold (not capped at 3), got {count}: {result}"
+    );
+    assert_eq!(
+        count, 5,
+        "all 5 similar NIFs should match (1-digit edit on 9-char string ≈ 0.89): {result}"
     );
 }

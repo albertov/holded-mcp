@@ -88,10 +88,6 @@ pub enum Command {
         #[arg(long)]
         params: Option<String>,
     },
-    FindOrCreateSupplier {
-        #[arg(long)]
-        params: Option<String>,
-    },
     // -- Composite: Recreate --
     BeginRecreate {
         #[arg(long)]
@@ -575,10 +571,6 @@ pub fn augment_subcommands(mut cmd: clap::Command) -> clap::Command {
         (
             "finish-invoice-upload",
             params_help::<FinishInvoiceParams>(),
-        ),
-        (
-            "find-or-create-supplier",
-            params_help::<FindOrCreateSupplierParams>(),
         ),
         ("begin-recreate", params_help::<BeginRecreateParams>()),
         ("finish-recreate", params_help::<FinishRecreateParams>()),

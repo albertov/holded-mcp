@@ -12,6 +12,14 @@ pub struct ListContactsParams {
     /// Number of contacts to skip (default: 0). Use with limit to paginate.
     #[serde(default)]
     pub offset: u32,
+    /// Fuzzy-match contacts by NIF/tax ID. Normalizes formatting and uses
+    /// Levenshtein distance (threshold ≥ 0.80). Returns all matches with matchScore.
+    #[serde(default)]
+    pub nif: Option<String>,
+    /// Fuzzy-match contacts by name. Normalizes legal suffixes and uses
+    /// Jaro-Winkler / Sørensen-Dice (threshold ≥ 0.85). Returns top 3 with matchScore.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 fn default_limit() -> u32 {

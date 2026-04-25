@@ -171,12 +171,6 @@ async fn run_cli(server: holded_mcp::server::HoldedMcp, command: Command) {
                 Err(e) => cli_error(e.to_string())
             }
         }
-        Command::FindOrCreateSupplier { params } => {
-            match deserialize_params(params) {
-                Ok(p) => Ok(ToolOutput::Text(server.find_or_create_supplier(p).await)),
-                Err(e) => cli_error(e.to_string())
-            }
-        }
         Command::FinishInvoiceUpload { params } => {
             let p: holded_mcp::tools::composite::FinishInvoiceParams = match deserialize_params(params) {
                 Ok(p) => p,
