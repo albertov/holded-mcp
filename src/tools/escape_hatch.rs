@@ -16,8 +16,8 @@ pub struct ListContactsParams {
     /// Levenshtein distance (threshold ≥ 0.80). Returns all matches with matchScore.
     #[serde(default)]
     pub nif: Option<String>,
-    /// Fuzzy-match contacts by name. Normalizes legal suffixes and uses
-    /// Jaro-Winkler / Sørensen-Dice (threshold ≥ 0.85). Returns top 3 with matchScore.
+    /// Fuzzy-match contacts by name. Tries full-string similarity, then substring
+    /// containment, then sliding-window fuzzy (threshold ≥ 0.85). Returns top 5 with matchScore.
     #[serde(default)]
     pub name: Option<String>,
 }

@@ -1509,7 +1509,9 @@ async fn test_get_document_empty_shell_warning() {
         .await;
 
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-empty/attachments/list"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-empty/attachments/list",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": 1, "attachments": []
         })))
@@ -1558,7 +1560,9 @@ async fn test_get_document_no_warning_for_valid() {
         .await;
 
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-valid/attachments/list"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-valid/attachments/list",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": 1, "attachments": []
         })))
@@ -1606,7 +1610,9 @@ async fn test_get_document_currency_warning() {
 
     // Mock attachments endpoint (get_document now fetches these)
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-usd/attachments/list"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-usd/attachments/list",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": 1,
             "attachments": []
@@ -1735,7 +1741,9 @@ async fn test_get_document_includes_attachments() {
         .await;
 
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-att/attachments/list"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-att/attachments/list",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": 1,
             "attachments": ["invoice.pdf", "receipt.png"]
@@ -1788,7 +1796,9 @@ async fn test_get_document_no_attachments_when_empty() {
         .await;
 
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-noatt/attachments/list"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-noatt/attachments/list",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": 1,
             "attachments": []
@@ -2121,15 +2131,13 @@ async fn test_get_document_include_pdf_currency_warning() {
 
     // Mock PDF endpoint — return a renderable PDF
     let pdf_bytes = sample_renderable_pdf_bytes(1);
-    let pdf_base64 = base64::Engine::encode(
-        &base64::engine::general_purpose::STANDARD,
-        &pdf_bytes,
-    );
+    let pdf_base64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &pdf_bytes);
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-usd-review/pdf"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-usd-review/pdf",
+        ))
         .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "status": 1, "data": pdf_base64 })),
+            ResponseTemplate::new(200).set_body_json(json!({ "status": 1, "data": pdf_base64 })),
         )
         .expect(1)
         .mount(&server)
@@ -2230,7 +2238,11 @@ async fn test_render_pdf_valid_file() {
     );
 
     // Should have metadata + 2 image blocks
-    assert_eq!(result.content.len(), 3, "should have 1 text + 2 image blocks");
+    assert_eq!(
+        result.content.len(),
+        3,
+        "should have 1 text + 2 image blocks"
+    );
 
     for (i, content) in result.content.iter().skip(1).enumerate() {
         let image = content.as_image().expect("should be an image block");
@@ -2850,7 +2862,9 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
         .await;
 
     Mock::given(method("POST"))
-        .and(path_regex(r"/api/invoicing/v1/documents/purchase/doc-acd/attach"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/doc-acd/attach",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
         .expect(1)
         .mount(&server)
@@ -2948,7 +2962,9 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
         .await;
 
     Mock::given(method("POST"))
-        .and(path_regex(r"/api/invoicing/v1/documents/purchase/doc-ea/attach"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/doc-ea/attach",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
         .expect(1)
         .mount(&server)
@@ -3219,7 +3235,9 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
         .await;
 
     Mock::given(method("POST"))
-        .and(path_regex(r"/api/invoicing/v1/documents/purchase/doc-disc/attach"))
+        .and(path_regex(
+            r"/api/invoicing/v1/documents/purchase/doc-disc/attach",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
         .expect(1)
         .mount(&server)
@@ -3321,12 +3339,11 @@ async fn test_begin_recreate_draft_document() {
 
     // Mock GET PDF — returns base64-encoded renderable PDF
     let pdf_bytes = sample_renderable_pdf_bytes(2);
-    let pdf_base64 = base64::Engine::encode(
-        &base64::engine::general_purpose::STANDARD,
-        &pdf_bytes,
-    );
+    let pdf_base64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &pdf_bytes);
     Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-recreate/pdf"))
+        .and(path(
+            "/api/invoicing/v1/documents/purchase/doc-recreate/pdf",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": 1,
             "data": pdf_base64,
@@ -3616,10 +3633,7 @@ async fn test_finish_recreate_creation_fails_old_not_deleted() {
         .finish_recreate(sample_finish_recreate_params(uuid))
         .await;
 
-    assert!(
-        result.contains("error"),
-        "should return error: {result}"
-    );
+    assert!(result.contains("error"), "should return error: {result}");
     assert!(
         result.contains("Failed to create document"),
         "error should mention creation failure: {result}"
@@ -3677,10 +3691,7 @@ async fn test_finish_recreate_verification_fails_old_not_deleted() {
         .finish_recreate(sample_finish_recreate_params(uuid))
         .await;
 
-    assert!(
-        result.contains("error"),
-        "should return error: {result}"
-    );
+    assert!(result.contains("error"), "should return error: {result}");
     assert!(
         result.contains("VERIFICATION FAILED"),
         "error should mention verification: {result}"
@@ -3725,7 +3736,9 @@ async fn test_finish_recreate_delete_fails_returns_success_with_warning() {
     // Warning about failed deletion
     let warnings = parsed["warnings"].as_array().unwrap();
     assert!(
-        warnings.iter().any(|w| w.as_str().unwrap().contains("failed to delete")),
+        warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("failed to delete")),
         "should have warning about delete failure: {:?}",
         warnings
     );
@@ -3748,10 +3761,7 @@ async fn test_finish_recreate_doc_type_mismatch() {
 
     let result = mcp.finish_recreate(params).await;
 
-    assert!(
-        result.contains("error"),
-        "should return error: {result}"
-    );
+    assert!(result.contains("error"), "should return error: {result}");
     assert!(
         result.contains("doc_type mismatch"),
         "error should mention mismatch: {result}"
@@ -3765,9 +3775,9 @@ async fn test_finish_recreate_doc_type_mismatch() {
 // that the old fixed 0.5 tolerance rejected. The new 0.5% tolerance (= $12.88) accepts it.
 #[tokio::test]
 async fn test_finish_recreate_currency_tolerance_accepts_holded_rounding() {
-    use holded_mcp::exchange::{Currency, ExchangeRateClient, ForexCache, Quotes};
     use holded_mcp::date::IsoDate;
     use holded_mcp::exchange::ExchangeError;
+    use holded_mcp::exchange::{Currency, ExchangeRateClient, ForexCache, Quotes};
 
     // In-memory cache pre-loaded with the USD→EUR rate for 2024-10-21
     struct PreloadedCache;
@@ -3967,7 +3977,10 @@ async fn test_list_contacts_nif_single_digit_typo() {
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(parsed["resultCount"], 1, "should catch single-digit typo: {result}");
+    assert_eq!(
+        parsed["resultCount"], 1,
+        "should catch single-digit typo: {result}"
+    );
     assert_eq!(
         parsed["contacts"][0]["id"], "contact-2",
         "should match Acme by fuzzy NIF: {result}"
@@ -3999,7 +4012,10 @@ async fn test_list_contacts_nif_country_prefix_stripped() {
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(parsed["resultCount"], 1, "should match after stripping country prefix: {result}");
+    assert_eq!(
+        parsed["resultCount"], 1,
+        "should match after stripping country prefix: {result}"
+    );
     assert_eq!(
         parsed["contacts"][0]["id"], "contact-2",
         "should match Acme with ES prefix stripped: {result}"
@@ -4031,7 +4047,10 @@ async fn test_list_contacts_nif_no_match() {
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(parsed["resultCount"], 0, "should return empty for non-matching NIF: {result}");
+    assert_eq!(
+        parsed["resultCount"], 0,
+        "should return empty for non-matching NIF: {result}"
+    );
     assert!(
         parsed["contacts"].as_array().unwrap().is_empty(),
         "contacts array should be empty: {result}"
@@ -4062,7 +4081,10 @@ async fn test_list_contacts_name_case_insensitive() {
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert_eq!(parsed["resultCount"], 1, "should match case-insensitive: {result}");
+    assert_eq!(
+        parsed["resultCount"], 1,
+        "should match case-insensitive: {result}"
+    );
     assert_eq!(
         parsed["contacts"][0]["id"], "contact-4",
         "should match Anthropic: {result}"
@@ -4089,7 +4111,10 @@ async fn test_list_contacts_name_legal_suffix_stripped() {
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
-    assert!(parsed["resultCount"].as_u64().unwrap() >= 1, "should match after suffix stripping: {result}");
+    assert!(
+        parsed["resultCount"].as_u64().unwrap() >= 1,
+        "should match after suffix stripping: {result}"
+    );
 
     let contacts = parsed["contacts"].as_array().unwrap();
     let iberdrola = contacts
@@ -4129,18 +4154,20 @@ async fn test_list_contacts_name_below_threshold() {
 }
 
 #[tokio::test]
-async fn test_list_contacts_name_top_3_cap() {
+async fn test_list_contacts_name_top_5_cap() {
     let server = mock_server().await;
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client, None);
 
-    // Create 5 contacts with very similar names
+    // Create 7 contacts with very similar names (more than cap)
     let many_similar = json!([
         { "id": "sim-1", "name": "Consulting Group Alpha", "type": "supplier" },
         { "id": "sim-2", "name": "Consulting Group Beta", "type": "supplier" },
         { "id": "sim-3", "name": "Consulting Group Gamma", "type": "supplier" },
         { "id": "sim-4", "name": "Consulting Group Delta", "type": "supplier" },
-        { "id": "sim-5", "name": "Consulting Group Epsilon", "type": "supplier" }
+        { "id": "sim-5", "name": "Consulting Group Epsilon", "type": "supplier" },
+        { "id": "sim-6", "name": "Consulting Group Zeta", "type": "supplier" },
+        { "id": "sim-7", "name": "Consulting Group Eta", "type": "supplier" }
     ]);
 
     mount_contacts_page1(&server, many_similar, 1).await;
@@ -4158,8 +4185,152 @@ async fn test_list_contacts_name_top_3_cap() {
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
     let count = parsed["resultCount"].as_u64().unwrap();
     assert!(
-        count <= 3,
-        "name filter should cap results at 3, got {count}: {result}"
+        count <= 5,
+        "name filter should cap results at 5, got {count}: {result}"
+    );
+    assert!(
+        count == 5,
+        "should return exactly 5 from 7 similar contacts, got {count}"
+    );
+}
+
+// ---------------------------------------------------------------
+// list_contacts: infix substring matching (tier 2)
+// ---------------------------------------------------------------
+
+#[tokio::test]
+async fn test_list_contacts_name_substring_match() {
+    // Bug fix: "Seguridad Social" should find "Tesorería General de la Seguridad Social"
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let contacts = json!([
+        { "id": "tgss-1", "name": "Tesorería General de la Seguridad Social", "type": "supplier", "code": "Q2827002C" }
+    ]);
+
+    mount_contacts_page1(&server, contacts, 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("Seguridad Social".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let count = parsed["resultCount"].as_u64().unwrap();
+    assert_eq!(
+        count, 1,
+        "substring 'Seguridad Social' should match TGSS: {result}"
+    );
+    let score = parsed["contacts"][0]["matchScore"].as_f64().unwrap();
+    assert!(score >= 0.85, "match score should be ≥ 0.85, got {score}");
+}
+
+#[tokio::test]
+async fn test_list_contacts_name_substring_single_word() {
+    // Single word "social" as substring — should match contacts containing it
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let contacts = json!([
+        { "id": "tgss-1", "name": "Tesorería General de la Seguridad Social", "type": "supplier" },
+        { "id": "sse-1", "name": "Seguridad Social Empresa", "type": "supplier" }
+    ]);
+
+    mount_contacts_page1(&server, contacts, 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("Social".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let count = parsed["resultCount"].as_u64().unwrap();
+    assert!(
+        count >= 1,
+        "single word 'Social' should match via infix: {result}"
+    );
+}
+
+// ---------------------------------------------------------------
+// list_contacts: sliding-window fuzzy matching (tier 3)
+// ---------------------------------------------------------------
+
+#[tokio::test]
+async fn test_list_contacts_name_typo_in_substring() {
+    // "Seguridda Social" has a typo — infix won't match, but sliding window should
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let contacts = json!([
+        { "id": "tgss-1", "name": "Tesorería General de la Seguridad Social", "type": "supplier" }
+    ]);
+
+    mount_contacts_page1(&server, contacts, 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("Seguridda Social".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let count = parsed["resultCount"].as_u64().unwrap();
+    assert_eq!(
+        count, 1,
+        "typo 'Seguridda Social' should still match via window: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_list_contacts_name_prefix_still_works() {
+    // "Tesorería General" should still match via full-string tier (backward compat)
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let contacts = json!([
+        { "id": "tgss-1", "name": "Tesorería General de la Seguridad Social", "type": "supplier" }
+    ]);
+
+    mount_contacts_page1(&server, contacts, 1).await;
+    mount_contacts_page2(&server, 1).await;
+
+    let result = mcp
+        .list_contacts(holded_mcp::tools::escape_hatch::ListContactsParams {
+            nif: None,
+            name: Some("Tesorería General".to_string()),
+            limit: 10,
+            offset: 0,
+        })
+        .await;
+
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    let count = parsed["resultCount"].as_u64().unwrap();
+    assert_eq!(
+        count, 1,
+        "prefix 'Tesorería General' should match via full-string: {result}"
+    );
+    let score = parsed["contacts"][0]["matchScore"].as_f64().unwrap();
+    assert!(
+        score >= 0.85,
+        "full-string match score should be ≥ 0.85, got {score}"
     );
 }
 
@@ -4225,10 +4396,7 @@ async fn test_list_contacts_or_same_contact_deduplicated() {
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
     let contacts = parsed["contacts"].as_array().unwrap();
-    let acme_matches: Vec<_> = contacts
-        .iter()
-        .filter(|c| c["id"] == "contact-2")
-        .collect();
+    let acme_matches: Vec<_> = contacts.iter().filter(|c| c["id"] == "contact-2").collect();
     assert_eq!(
         acme_matches.len(),
         1,

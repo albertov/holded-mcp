@@ -173,6 +173,11 @@ finish_invoice_upload({
 })
 ```
 
+After creation, show the user clickable links:
+- **Contact:** `https://app.holded.com/contacts/{contactId}`
+- **Document (edit):** `https://app.holded.com/doc/purchase/{doc_id}/edit`
+- **Document (view):** `https://app.holded.com/expenses#open:purchase-{doc_id}`
+
 Use `docType` `"purchase"` for all expense documents (invoices, receipts, social security, bank charges, etc.) unless the document is clearly a supplier refund/credit note (`"purchaserefund"`).
 
 ## Parameter Reference

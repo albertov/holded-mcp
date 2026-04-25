@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::model::{
-    CallToolRequestParam, CallToolResult, GetPromptResult, Implementation,
-    InitializeResult, PaginatedRequestParam, ServerCapabilities, ToolsCapability,
+    CallToolRequestParam, CallToolResult, GetPromptResult, Implementation, InitializeResult,
+    PaginatedRequestParam, ServerCapabilities, ToolsCapability,
 };
 use rmcp::service::RequestContext;
 use rmcp::{RoleServer, ServerHandler, tool};
@@ -22,7 +22,6 @@ use crate::tools::composite::{
 use crate::tools::escape_hatch::*;
 use crate::tools::utility::{CalculateParams, calculate};
 
-const INSTRUCTIONS: &str = include_str!("../prompts/instructions.md");
 pub(crate) const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
 pub(crate) const INVOICE_LOOP_PROMPT: &str = include_str!("../prompts/invoice-loop.md");
 pub(crate) const REVIEW_LOOP_PROMPT: &str = include_str!("../prompts/review-loop.md");
@@ -118,7 +117,6 @@ update_contact(
 
 Contact updates are partial — only the fields you provide are changed. This is safe to apply on any contact regardless of document status."#;
 
-
 #[derive(Clone)]
 pub struct HoldedMcp {
     client: HoldedClient,
@@ -205,10 +203,7 @@ impl HoldedMcp {
         self.pending_recreates.lock().unwrap().contains_key(uuid)
     }
 
-    pub fn insert_pending_recreate_sync(
-        &self,
-        session: PendingRecreate,
-    ) {
+    pub fn insert_pending_recreate_sync(&self, session: PendingRecreate) {
         let mut recreates = self.pending_recreates.lock().unwrap();
         recreates.insert(session.id, session);
     }
@@ -228,7 +223,7 @@ impl ServerHandler for HoldedMcp {
                 name: "holded-mcp".into(),
                 version: "0.1.0".into(),
             },
-            instructions: Some(INSTRUCTIONS.into()),
+            instructions: None,
         }
     }
 
@@ -423,13 +418,17 @@ impl HoldedMcp {
         })
         .to_string();
 
-        Ok((uuid, pdf_bytes, crate::ToolOutput::TextWithImages {
-            text: metadata,
-            images: pages,
-        }))
+        Ok((
+            uuid,
+            pdf_bytes,
+            crate::ToolOutput::TextWithImages {
+                text: metadata,
+                images: pages,
+            },
+        ))
     }
 
-    #[tool(name = "finish_invoice_upload", description = "Complete purchase invoice upload with extracted data. docType must be 'purchase' (purchase invoice from a supplier) or 'purchaserefund' (refund/credit from a supplier). Sales-side document types are not supported.", vis = pub)]
+    #[tool(name = "finish_invoice_upload", description = "Complete purchase invoice upload with extracted data. docType must be 'purchase' (purchase invoice from a supplier) or 'purchaserefund' (refund/credit from a supplier). Sales-side document types are not supported.\n\nAll decimal fields use dot separator (1234.56). Non-EUR currency is auto-converted using the historical exchange rate for the invoice date.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}", vis = pub)]
     pub async fn finish_invoice_upload(
         &self,
         #[tool(param)] params: FinishInvoiceParams,
@@ -437,7 +436,9 @@ impl HoldedMcp {
         // MCP wrapper: retrieve session from HashMap, call core, cleanup on success
         let uuid = match uuid::Uuid::parse_str(&params.uuid) {
             Ok(u) => u,
-            Err(e) => return serde_json::json!({ "error": format!("Invalid UUID: {}", e) }).to_string(),
+            Err(e) => {
+                return serde_json::json!({ "error": format!("Invalid UUID: {}", e) }).to_string();
+            }
         };
 
         let upload = {
@@ -569,7 +570,18 @@ impl HoldedMcp {
     pub async fn begin_recreate_core(
         &self,
         params: &crate::tools::composite::BeginRecreateParams,
-    ) -> Result<(uuid::Uuid, String, String, Vec<u8>, String, crate::holded::types::Document, crate::ToolOutput), rmcp::Error> {
+    ) -> Result<
+        (
+            uuid::Uuid,
+            String,
+            String,
+            Vec<u8>,
+            String,
+            crate::holded::types::Document,
+            crate::ToolOutput,
+        ),
+        rmcp::Error,
+    > {
         // Validate doc_type is purchase-side
         if !is_purchase_side(&params.doc_type) {
             return Err(rmcp::Error::invalid_params(
@@ -665,7 +677,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "finish_recreate",
-        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
+        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}",
         vis = pub
     )]
     pub async fn finish_recreate(
@@ -675,7 +687,9 @@ impl HoldedMcp {
         // MCP wrapper: retrieve session from HashMap, call core, re-insert on failure
         let uuid = match uuid::Uuid::parse_str(&params.uuid) {
             Ok(u) => u,
-            Err(e) => return serde_json::json!({ "error": format!("Invalid UUID: {}", e) }).to_string(),
+            Err(e) => {
+                return serde_json::json!({ "error": format!("Invalid UUID: {}", e) }).to_string();
+            }
         };
 
         let session = {
@@ -1043,12 +1057,7 @@ impl HoldedMcp {
         // Attach PDF (only after verification passes)
         let attach_result = self
             .client
-            .attach_document(
-                &input.doc_type,
-                &doc.id,
-                &input.pdf_bytes,
-                &input.filename,
-            )
+            .attach_document(&input.doc_type, &doc.id, &input.pdf_bytes, &input.filename)
             .await;
 
         if let Err(e) = attach_result {
@@ -1068,13 +1077,12 @@ impl HoldedMcp {
             currency_change,
         })
     }
-
 }
 
 // -- Escape Hatch: Contacts --
 
 impl HoldedMcp {
-    #[tool(name = "list_contacts", description = "List contacts from Holded. Supports limit/offset pagination. Optional nif/name filters enable fuzzy matching with matchScore.", vis = pub)]
+    #[tool(name = "list_contacts", description = "List contacts from Holded. Supports limit/offset pagination. Optional nif/name filters enable fuzzy matching with matchScore (top 5).\n\nUI link per contact: https://app.holded.com/contacts/{id}", vis = pub)]
     pub async fn list_contacts(&self, #[tool(param)] params: ListContactsParams) -> String {
         let has_filters = params.nif.is_some() || params.name.is_some();
 
@@ -1106,7 +1114,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_contact", description = "Get a contact by ID", vis = pub)]
+    #[tool(name = "get_contact", description = "Get a contact by ID.\n\nUI link: https://app.holded.com/contacts/{contact_id}", vis = pub)]
     pub async fn get_contact(&self, #[tool(param)] params: GetContactParams) -> String {
         match self.client.get_contact(&params.contact_id).await {
             Ok(contact) => serde_json::json!({ "contact": contact }).to_string(),
@@ -1122,7 +1130,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "create_contact", description = "Create a new contact", vis = pub)]
+    #[tool(name = "create_contact", description = "Create a new contact. Returns the created contact with its id.\n\nUI link: https://app.holded.com/contacts/{id}", vis = pub)]
     pub async fn create_contact(&self, #[tool(param)] params: CreateContactParams) -> String {
         let contact = NewContact {
             r#type: params.r#type.clone(),
@@ -1173,20 +1181,14 @@ impl HoldedMcp {
         description = "Update an existing contact's fields. Only top-level fields you provide will be updated (partial update). Nested objects (billAddress, defaults, socialNetworks, numberingSeries) replace the entire object — include all fields you want to keep. shippingAddresses replaces the entire array.",
         vis = pub
     )]
-    pub async fn update_contact(
-        &self,
-        #[tool(param)] params: UpdateContactParams,
-    ) -> String {
+    pub async fn update_contact(&self, #[tool(param)] params: UpdateContactParams) -> String {
         match self.update_contact_impl(&params).await {
             Ok(json) => json,
             Err(e) => serde_json::json!({ "error": e }).to_string(),
         }
     }
 
-    async fn update_contact_impl(
-        &self,
-        params: &UpdateContactParams,
-    ) -> Result<String, String> {
+    async fn update_contact_impl(&self, params: &UpdateContactParams) -> Result<String, String> {
         if params.contact_id.trim().is_empty() {
             return Err("contact_id is required".to_string());
         }
@@ -1300,7 +1302,7 @@ impl HoldedMcp {
 // -- Escape Hatch: Documents --
 
 impl HoldedMcp {
-    #[tool(name = "list_documents", description = "List documents by type with optional filters. Supports limit/offset pagination. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.", vis = pub)]
+    #[tool(name = "list_documents", description = "List documents by type with optional filters. Supports limit/offset pagination. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nUI links per document:\n- https://app.holded.com/doc/purchase/{id}/edit\n- https://app.holded.com/expenses#open:purchase-{id}", vis = pub)]
     pub async fn list_documents(
         &self,
         #[tool(param)] params: crate::tools::escape_hatch::ListDocumentsParams,
@@ -1330,12 +1332,8 @@ impl HoldedMcp {
 
         let sort = match params.sort.as_deref() {
             None => None,
-            Some("created-asc") => {
-                Some(crate::holded::types::DocumentSort::CreatedAsc)
-            }
-            Some("created-desc") => {
-                Some(crate::holded::types::DocumentSort::CreatedDesc)
-            }
+            Some("created-asc") => Some(crate::holded::types::DocumentSort::CreatedAsc),
+            Some("created-desc") => Some(crate::holded::types::DocumentSort::CreatedDesc),
             Some(s) => {
                 return serde_json::json!({ "error": format!("Invalid sort: '{}'. Use 'created-asc' or 'created-desc'.", s) })
                     .to_string();
@@ -1374,8 +1372,7 @@ impl HoldedMcp {
                 let limit = params.limit as usize;
 
                 // Slice to requested window
-                let page_docs: Vec<_> =
-                    all_docs.into_iter().skip(offset).take(limit).collect();
+                let page_docs: Vec<_> = all_docs.into_iter().skip(offset).take(limit).collect();
 
                 // Collect non-EUR currencies before docs are consumed by serialization
                 let non_eur_currencies: std::collections::BTreeSet<String> = page_docs
@@ -1402,8 +1399,10 @@ impl HoldedMcp {
 
                 // Aggregate currency warning
                 if !non_eur_currencies.is_empty() {
-                    let currencies =
-                        non_eur_currencies.into_iter().collect::<Vec<_>>().join(", ");
+                    let currencies = non_eur_currencies
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     result["currencyWarning"] = serde_json::json!(format!(
                         "⚠ Some documents use non-EUR currencies ({currencies}). \
                          All amounts are stored in EUR. Check each document's \
@@ -1417,7 +1416,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nSet `includePdf` to true to also render the attached PDF as page images for visual verification. When comparing a non-EUR PDF, multiply the EUR amounts by `currencyChange` to recover the original face values.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The whole point of recreation is that the stored data is WRONG. Reading it will bias your extraction from the PDF with incorrect values.", vis = pub)]
+    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nSet `includePdf` to true to also render the attached PDF as page images for visual verification. When comparing a non-EUR PDF, multiply the EUR amounts by `currencyChange` to recover the original face values.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The whole point of recreation is that the stored data is WRONG. Reading it will bias your extraction from the PDF with incorrect values.\n\nUI links:\n- Document: https://app.holded.com/doc/purchase/{document_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{document_id}\n- Contact: https://app.holded.com/contacts/{contact_id}", vis = pub)]
     pub async fn get_document(
         &self,
         #[tool(param)] params: GetDocumentParams,
@@ -1444,8 +1443,7 @@ impl HoldedMcp {
             let pdf_future = self
                 .client
                 .get_document_pdf(&params.doc_type, &params.document_id);
-            let (doc_r, att_r, pdf_r) =
-                tokio::join!(doc_future, att_future, pdf_future);
+            let (doc_r, att_r, pdf_r) = tokio::join!(doc_future, att_future, pdf_future);
             let doc = match doc_r {
                 Ok(doc) => doc,
                 Err(e) => {
@@ -1473,10 +1471,8 @@ impl HoldedMcp {
                     }
                 },
                 Err(e) => {
-                    doc_json["pdfWarning"] = serde_json::json!(format!(
-                        "Could not retrieve document PDF: {}",
-                        e
-                    ));
+                    doc_json["pdfWarning"] =
+                        serde_json::json!(format!("Could not retrieve document PDF: {}", e));
                     return Ok(crate::ToolOutput::Text(doc_json.to_string()));
                 }
             }
@@ -1579,15 +1575,9 @@ impl HoldedMcp {
             .map(|output| output.into_call_tool_result())
     }
 
-    pub fn render_pdf_core(
-        &self,
-        pdf_path: &str,
-    ) -> Result<crate::ToolOutput, rmcp::Error> {
+    pub fn render_pdf_core(&self, pdf_path: &str) -> Result<crate::ToolOutput, rmcp::Error> {
         let pdf_bytes = std::fs::read(pdf_path).map_err(|e| {
-            rmcp::Error::invalid_params(
-                format!("Failed to read file '{}': {}", pdf_path, e),
-                None,
-            )
+            rmcp::Error::invalid_params(format!("Failed to read file '{}': {}", pdf_path, e), None)
         })?;
 
         if !pdf_bytes.starts_with(b"%PDF") {
@@ -1801,7 +1791,7 @@ impl HoldedMcp {
 // -- Escape Hatch: Treasuries & Payments --
 
 impl HoldedMcp {
-    #[tool(name = "list_treasuries", description = "List treasuries", vis = pub)]
+    #[tool(name = "list_treasuries", description = "List available treasuries (bank accounts). Call this before pay_document to get valid treasury IDs — never guess or hardcode them.", vis = pub)]
     pub async fn list_treasuries(&self) -> String {
         match self.client.list_treasuries().await {
             Ok(treasuries) => serde_json::json!({ "treasuries": treasuries }).to_string(),
@@ -1809,7 +1799,7 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "pay_document", description = "Register a payment for a document. Requires doc_type (e.g. 'purchase', 'invoice') and document_id. IMPORTANT: call list_treasuries first to get a valid treasury ID. WARNING: paying a draft document will auto-accept it — verify all data is correct before paying, because accepted documents cannot be modified.", vis = pub)]
+    #[tool(name = "pay_document", description = "Register a payment for a document. Requires doc_type (e.g. 'purchase', 'invoice') and document_id. IMPORTANT: call list_treasuries first to get a valid treasury ID — never guess or hardcode IDs. Invalid treasury IDs cause silent failures (empty payment object, no error). WARNING: paying a draft document will auto-accept it — verify all data is correct before paying, because accepted documents cannot be modified.", vis = pub)]
     pub async fn pay_document(&self, #[tool(param)] params: PayDocumentParams) -> String {
         match self.pay_document_impl(&params).await {
             Ok(s) => s,
@@ -1862,7 +1852,7 @@ impl HoldedMcp {
 // -- Utility Tools --
 
 impl HoldedMcp {
-    #[tool(name = "calculate", description = "Evaluate arithmetic expression using exact decimal arithmetic", vis = pub)]
+    #[tool(name = "calculate", description = "Evaluate arithmetic expression using exact decimal arithmetic. ALWAYS use this for any computation — totals, subtotals, unit prices, verifications, currency conversions. Never compute mentally.", vis = pub)]
     pub async fn calculate(&self, #[tool(param)] params: CalculateParams) -> String {
         match calculate(&params.expression, params.round_to) {
             Ok(result) => serde_json::json!({ "result": result }).to_string(),
@@ -1909,11 +1899,7 @@ fn currency_warning(doc: &crate::holded::types::Document) -> Option<String> {
     if rate == Decimal::ONE {
         return None;
     }
-    let currency = doc
-        .currency
-        .as_deref()
-        .unwrap_or("unknown")
-        .to_uppercase();
+    let currency = doc.currency.as_deref().unwrap_or("unknown").to_uppercase();
     Some(format!(
         "⚠ This invoice is in {currency}. All amounts are stored in EUR. \
          Multiply by currencyChange ({rate_str}) to compare with original face values."
@@ -1936,12 +1922,12 @@ fn normalize_decimal(s: &str) -> (String, bool) {
 ///
 /// When both `nif` and `name` are provided, uses OR semantics —
 /// a contact matching either criterion is included. Deduplicates by contact ID,
-/// keeping the higher score. Results are sorted by score descending, capped at top 3.
+/// keeping the higher score. Results are sorted by score descending, capped at top 5.
 fn fuzzy_filter_contacts(
     contacts: &[crate::holded::types::ContactResponse],
     params: &ListContactsParams,
 ) -> String {
-    use crate::normalize::{normalize_name, normalize_nif};
+    use crate::normalize::normalize_nif;
     use std::collections::HashMap;
 
     // contact_id → (contact_index, best_score)
@@ -1971,19 +1957,14 @@ fn fuzzy_filter_contacts(
         }
     }
 
-    // Name matching: max(Jaro-Winkler, Sørensen-Dice) ≥ 0.85, top 3
+    // Name matching: three-tier (full-string fuzzy → infix substring → sliding-window fuzzy)
     if let Some(ref query_name) = params.name {
-        let norm_query = normalize_name(query_name);
         for (i, contact) in contacts.iter().enumerate() {
             let contact_name = match contact.name.as_deref() {
                 Some(n) if !n.is_empty() => n,
                 _ => continue,
             };
-            let norm_contact = normalize_name(contact_name);
-            let jw = strsim::jaro_winkler(&norm_query, &norm_contact);
-            let sd = strsim::sorensen_dice(&norm_query, &norm_contact);
-            let score = jw.max(sd);
-            if score >= 0.85 {
+            if let Some(score) = crate::normalize::score_name_match(query_name, contact_name) {
                 let cid = contact.id.clone().unwrap_or_default();
                 matches
                     .entry(cid)
@@ -1997,19 +1978,19 @@ fn fuzzy_filter_contacts(
         }
     }
 
-    // Sort by score descending; cap at 3 only when name filter is active
+    // Sort by score descending; cap at 5 only when name filter is active
     let mut sorted: Vec<(usize, f64)> = matches.into_values().collect();
     sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     if params.name.is_some() {
-        sorted.truncate(3);
+        sorted.truncate(5);
     }
 
     // Build response with matchScore
     let result_contacts: Vec<serde_json::Value> = sorted
         .iter()
         .map(|(idx, score)| {
-            let mut contact_json = serde_json::to_value(&contacts[*idx])
-                .unwrap_or_else(|_| serde_json::json!({}));
+            let mut contact_json =
+                serde_json::to_value(&contacts[*idx]).unwrap_or_else(|_| serde_json::json!({}));
             contact_json["matchScore"] = serde_json::json!(score);
             contact_json
         })
@@ -2224,10 +2205,11 @@ async fn resolve_numbering_series(
     }
 
     // Try case-insensitive name match
-    if let Some(s) = series_list
-        .iter()
-        .find(|s| s.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(series)))
-    {
+    if let Some(s) = series_list.iter().find(|s| {
+        s.name
+            .as_deref()
+            .is_some_and(|n| n.eq_ignore_ascii_case(series))
+    }) {
         return Ok(Some(s.id.clone()));
     }
 

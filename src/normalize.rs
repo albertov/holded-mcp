@@ -119,6 +119,69 @@ fn try_strip_suffix<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
     Some(before)
 }
 
+/// Score a contact name match using three tiers:
+///
+/// 1. **Full-string fuzzy** — `max(Jaro-Winkler, Sørensen-Dice) ≥ 0.85`
+/// 2. **Infix substring** — `normalized_name.contains(normalized_query)`,
+///    scored as `0.85 + 0.15 × (query_len / name_len)`
+/// 3. **Sliding-window fuzzy** — for typos in substring queries;
+///    scores each token N-gram window, adjusted by coverage `(M/N)^0.1`
+///
+/// Returns `Some(score)` if any tier matches (score ≥ 0.85), `None` otherwise.
+pub fn score_name_match(query: &str, contact_name: &str) -> Option<f64> {
+    let norm_q = normalize_name(query);
+    let norm_n = normalize_name(contact_name);
+
+    if norm_q.is_empty() || norm_n.is_empty() {
+        return None;
+    }
+
+    // Tier 1: full-string fuzzy
+    let jw = strsim::jaro_winkler(&norm_q, &norm_n);
+    let sd = strsim::sorensen_dice(&norm_q, &norm_n);
+    let full = jw.max(sd);
+    if full >= 0.85 {
+        return Some(full);
+    }
+
+    // Tier 2: infix substring
+    if norm_n.contains(&norm_q) {
+        let coverage = norm_q.len() as f64 / norm_n.len() as f64;
+        return Some(0.85 + 0.15 * coverage);
+    }
+
+    // Tier 3: sliding-window fuzzy (only when query has fewer tokens)
+    let q_tokens: Vec<&str> = norm_q.split_whitespace().collect();
+    let n_tokens: Vec<&str> = norm_n.split_whitespace().collect();
+    let m = q_tokens.len();
+    let n = n_tokens.len();
+
+    if m >= n {
+        return None;
+    }
+
+    let coverage = m as f64 / n as f64;
+    let max_window = (m + 2).min(n);
+    let mut best_adj = 0.0_f64;
+
+    for ws in m..=max_window {
+        for start in 0..=n - ws {
+            let window: String = n_tokens[start..start + ws].join(" ");
+            let w_jw = strsim::jaro_winkler(&norm_q, &window);
+            let w_sd = strsim::sorensen_dice(&norm_q, &window);
+            let raw = w_jw.max(w_sd);
+            let adj = raw * coverage.powf(0.1);
+            best_adj = best_adj.max(adj);
+        }
+    }
+
+    if best_adj >= 0.85 {
+        Some(best_adj)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,10 +203,7 @@ mod tests {
 
     #[test]
     fn normalize_name_does_not_strip_mid_name() {
-        assert_eq!(
-            normalize_name("SL Consulting Group"),
-            "sl consulting group"
-        );
+        assert_eq!(normalize_name("SL Consulting Group"), "sl consulting group");
     }
 
     #[test]
@@ -171,5 +231,104 @@ mod tests {
     #[test]
     fn normalize_nif_passthrough() {
         assert_eq!(normalize_nif("B12345678"), "B12345678");
+    }
+
+    // -- score_name_match tests --
+
+    const TGSS: &str = "Tesorería General de la Seguridad Social";
+
+    #[test]
+    fn score_full_string_exact() {
+        let score = score_name_match("Anthropic", "Anthropic").unwrap();
+        assert!(
+            (score - 1.0).abs() < 0.001,
+            "exact match should be 1.0, got {score}"
+        );
+    }
+
+    #[test]
+    fn score_full_string_prefix() {
+        // "tesoreria general" matches the full name via Jaro-Winkler prefix bonus
+        let score = score_name_match("Tesorería General", TGSS).unwrap();
+        assert!(score >= 0.85, "prefix should match via tier 1, got {score}");
+    }
+
+    #[test]
+    fn score_infix_substring() {
+        // "seguridad social" is an exact substring buried in the middle — tier 2
+        let score = score_name_match("Seguridad Social", TGSS).unwrap();
+        assert!(score >= 0.85, "infix substring should match, got {score}");
+        // Score should be 0.85 + 0.15 * (16/40) ≈ 0.91
+        assert!(
+            score < 0.95,
+            "infix should score below a full match, got {score}"
+        );
+    }
+
+    #[test]
+    fn score_infix_single_word() {
+        // Single word "social" is a substring of TGSS — tier 2
+        let score = score_name_match("Social", TGSS).unwrap();
+        assert!(score >= 0.85, "single-word infix should match, got {score}");
+        assert!(score < 0.90, "single-word should score low, got {score}");
+    }
+
+    #[test]
+    fn score_infix_high_coverage_uses_tier1() {
+        // "seguridad social" vs "seguridad social empresa" — tier 1 full-string fires first
+        let score = score_name_match("Seguridad Social", "Seguridad Social Empresa").unwrap();
+        assert!(
+            score >= 0.90,
+            "high-coverage should use full-string tier, got {score}"
+        );
+    }
+
+    #[test]
+    fn score_window_typo_in_substring() {
+        // "seguridda social" has a typo — infix won't match, window should
+        let score = score_name_match("Seguridda Social", TGSS).unwrap();
+        assert!(
+            score >= 0.85,
+            "typo in substring should match via window, got {score}"
+        );
+    }
+
+    #[test]
+    fn score_window_single_token_blocked() {
+        // Single token "seguridad" vs 6-token name → adjusted coverage too low
+        let result = score_name_match("Seguridad", TGSS);
+        // Tier 2 infix WILL match ("seguridad" is a substring of the normalized name)
+        // so this actually returns Some via tier 2
+        assert!(
+            result.is_some(),
+            "single token is a substring, should match via infix"
+        );
+    }
+
+    #[test]
+    fn score_no_match() {
+        assert!(score_name_match("Xyzzy Corp", TGSS).is_none());
+    }
+
+    #[test]
+    fn score_query_longer_than_name() {
+        // Query is longer — no substring relationship, full-string won't match either
+        assert!(
+            score_name_match(
+                "Tesorería General de la Seguridad Social Extra Words",
+                "Anthropic"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn score_legal_suffix_stripped() {
+        // Legal suffix stripped before matching → tier 1 full-string match
+        let score = score_name_match("Iberdrola Clientes", "IBERDROLA CLIENTES, S.A.U.").unwrap();
+        assert!(
+            (score - 1.0).abs() < 0.001,
+            "after suffix strip should be exact, got {score}"
+        );
     }
 }
