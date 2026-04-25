@@ -132,9 +132,9 @@ pub struct ContactResponse {
     #[serde(default)]
     pub swift: Option<String>,
     #[serde(default)]
-    pub client_record: Option<i64>,
+    pub client_record: Option<serde_json::Value>,
     #[serde(default)]
-    pub supplier_record: Option<i64>,
+    pub supplier_record: Option<serde_json::Value>,
     #[serde(rename = "billAddress", default)]
     pub bill_address: Option<BillAddressResponse>,
     #[serde(default)]
@@ -177,15 +177,15 @@ pub struct BillAddressResponse {
 #[serde(rename_all = "camelCase")]
 pub struct ContactResponseDefaults {
     #[serde(default)]
-    pub sales_channel: Option<i64>,
+    pub sales_channel: Option<serde_json::Value>,
     #[serde(default)]
-    pub expenses_account: Option<i64>,
+    pub expenses_account: Option<serde_json::Value>,
     #[serde(default)]
-    pub due_days: Option<i64>,
+    pub due_days: Option<serde_json::Value>,
     #[serde(default)]
-    pub payment_method: Option<i64>,
+    pub payment_method: Option<serde_json::Value>,
     #[serde(default)]
-    pub discount: Option<i64>,
+    pub discount: Option<serde_json::Value>,
     #[serde(default, deserialize_with = "option_string_or_number")]
     pub language: Option<String>,
     #[serde(default, deserialize_with = "option_string_or_number")]
@@ -233,7 +233,7 @@ pub struct ContactNote {
     #[serde(default)]
     pub color: Option<String>,
     #[serde(default)]
-    pub updated_at: Option<i64>,
+    pub updated_at: Option<serde_json::Value>,
     #[serde(default)]
     pub user_id: Option<String>,
 }
@@ -1011,8 +1011,8 @@ mod tests {
         let addr = contact.bill_address.unwrap();
         assert_eq!(addr.postal_code.as_deref(), Some("10001"));
         let defaults = contact.defaults.unwrap();
-        assert_eq!(defaults.payment_method, Some(0));
-        assert_eq!(defaults.due_days, Some(30));
+        assert_eq!(defaults.payment_method, Some(serde_json::json!(0)));
+        assert_eq!(defaults.due_days, Some(serde_json::json!(30)));
         assert_eq!(defaults.currency.as_deref(), Some("0"));
         assert_eq!(defaults.language.as_deref(), Some("0"));
     }
@@ -1105,8 +1105,8 @@ mod tests {
         assert_eq!(c.nif.as_deref(), Some("B3737387"));
         assert_eq!(c.trade_name.as_deref(), Some("Mapple"));
         assert_eq!(c.r#type.as_deref(), Some("client"));
-        assert_eq!(c.client_record, Some(0));
-        assert_eq!(c.supplier_record, Some(0));
+        assert_eq!(c.client_record, Some(serde_json::json!(0)));
+        assert_eq!(c.supplier_record, Some(serde_json::json!(0)));
 
         let addr = c.bill_address.unwrap();
         assert_eq!(addr.postal_code.as_deref(), Some("8767"));
@@ -1114,11 +1114,11 @@ mod tests {
         assert_eq!(addr.info.as_deref(), Some("Random info"));
 
         let d = c.defaults.unwrap();
-        assert_eq!(d.sales_channel, Some(0));
-        assert_eq!(d.expenses_account, Some(0));
-        assert_eq!(d.due_days, Some(3));
-        assert_eq!(d.payment_method, Some(0));
-        assert_eq!(d.discount, Some(45));
+        assert_eq!(d.sales_channel, Some(serde_json::json!(0)));
+        assert_eq!(d.expenses_account, Some(serde_json::json!(0)));
+        assert_eq!(d.due_days, Some(serde_json::json!(3)));
+        assert_eq!(d.payment_method, Some(serde_json::json!(0)));
+        assert_eq!(d.discount, Some(serde_json::json!(45)));
         assert_eq!(d.language.as_deref(), Some("fr"));
         assert_eq!(d.currency.as_deref(), Some("eur"));
         assert_eq!(d.tax.as_deref(), Some("default"));
@@ -1163,8 +1163,8 @@ mod tests {
         let c: ContactResponse =
             serde_json::from_str(json).expect("unknown defaults fields should be skipped");
         let d = c.defaults.unwrap();
-        assert_eq!(d.sales_channel, Some(0));
-        assert_eq!(d.due_days, Some(30));
+        assert_eq!(d.sales_channel, Some(serde_json::json!(0)));
+        assert_eq!(d.due_days, Some(serde_json::json!(30)));
         // salesTax, salesTaxes, purchasesTax, purchasesTaxes are silently ignored
     }
 
