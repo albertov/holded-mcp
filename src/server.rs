@@ -1175,11 +1175,13 @@ impl HoldedMcp {
                         postal_code: params.postal_code.clone(),
                         province: params.province.clone(),
                         country: params.country.clone(),
+                        country_code: None,
                     }),
                     tax_operation: params.tax_operation.clone(),
                     defaults: params.default_expenses_account.as_ref().map(|name| {
                         ContactDefaults {
                             expenses_account_name: Some(name.clone()),
+                            ..Default::default()
                         }
                     }),
                 };
@@ -1259,6 +1261,7 @@ impl HoldedMcp {
                 postal_code: params.postal_code.clone(),
                 province: params.province.clone(),
                 country: params.country.clone(),
+                country_code: None,
             }),
             tax_operation: params.tax_operation.clone(),
             defaults: params
@@ -1266,6 +1269,7 @@ impl HoldedMcp {
                 .as_ref()
                 .map(|name| ContactDefaults {
                     expenses_account_name: Some(name.clone()),
+                    ..Default::default()
                 }),
         };
         match self.client.create_contact(&contact).await {
@@ -1276,7 +1280,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "update_contact",
-        description = "Update an existing contact's fields. Only the fields you provide will be updated (partial update). Use this to fix incorrect supplier data such as wrong country, address, NIF, or tax operation.",
+        description = "Update an existing contact's fields. Only top-level fields you provide will be updated (partial update). Nested objects (billAddress, defaults, socialNetworks, numberingSeries) replace the entire object — include all fields you want to keep. shippingAddresses replaces the entire array.",
         vis = pub
     )]
     pub async fn update_contact(
@@ -1299,49 +1303,52 @@ impl HoldedMcp {
 
         let has_any_field = params.name.is_some()
             || params.code.is_some()
-            || params.address.is_some()
-            || params.city.is_some()
-            || params.postal_code.is_some()
-            || params.province.is_some()
-            || params.country.is_some()
+            || params.trade_name.is_some()
+            || params.email.is_some()
+            || params.mobile.is_some()
+            || params.phone.is_some()
+            || params.contact_type.is_some()
+            || params.isperson.is_some()
+            || params.iban.is_some()
+            || params.swift.is_some()
+            || params.sepa_ref.is_some()
+            || params.sepa_date.is_some()
+            || params.client_record.is_some()
+            || params.supplier_record.is_some()
+            || params.group_id.is_some()
             || params.tax_operation.is_some()
-            || params.expenses_account_name.is_some();
+            || params.bill_address.is_some()
+            || params.shipping_addresses.is_some()
+            || params.defaults.is_some()
+            || params.social_networks.is_some()
+            || params.numbering_series.is_some();
 
         if !has_any_field {
             return Err("At least one field to update must be provided".to_string());
         }
 
-        let has_address_field = params.address.is_some()
-            || params.city.is_some()
-            || params.postal_code.is_some()
-            || params.province.is_some()
-            || params.country.is_some();
-
-        let bill_address = if has_address_field {
-            Some(Address {
-                address: params.address.clone(),
-                city: params.city.clone(),
-                postal_code: params.postal_code.clone(),
-                province: params.province.clone(),
-                country: params.country.clone(),
-            })
-        } else {
-            None
-        };
-
-        let defaults = params
-            .expenses_account_name
-            .as_ref()
-            .map(|name| ContactDefaults {
-                expenses_account_name: Some(name.clone()),
-            });
-
         let update = UpdateContact {
             name: params.name.clone(),
             code: params.code.clone(),
+            trade_name: params.trade_name.clone(),
+            email: params.email.clone(),
+            mobile: params.mobile.clone(),
+            phone: params.phone.clone(),
+            contact_type: params.contact_type.clone(),
+            isperson: params.isperson,
+            iban: params.iban.clone(),
+            swift: params.swift.clone(),
+            sepa_ref: params.sepa_ref.clone(),
+            sepa_date: params.sepa_date,
+            client_record: params.client_record,
+            supplier_record: params.supplier_record,
+            group_id: params.group_id.clone(),
             tax_operation: params.tax_operation.clone(),
-            bill_address,
-            defaults,
+            bill_address: params.bill_address.clone(),
+            shipping_addresses: params.shipping_addresses.clone(),
+            defaults: params.defaults.clone(),
+            social_networks: params.social_networks.clone(),
+            numbering_series: params.numbering_series.clone(),
         };
 
         self.client
@@ -2077,6 +2084,7 @@ async fn resolve_or_create_contact_from_input(
             postal_code: input.contact_postal_code.clone(),
             province: input.contact_province.clone(),
             country: input.contact_country.clone(),
+            country_code: None,
         }),
         tax_operation: None,
         defaults: None,

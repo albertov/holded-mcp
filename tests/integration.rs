@@ -3089,15 +3089,12 @@ async fn test_update_contact_success() {
     let result = mcp
         .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
             contact_id: "contact-abc".to_string(),
-            name: None,
-            code: None,
-            address: None,
-            city: Some("Tallinn".to_string()),
-            postal_code: None,
-            province: None,
-            country: Some("Estonia".to_string()),
-            tax_operation: None,
-            expenses_account_name: None,
+            bill_address: Some(holded_mcp::holded::types::Address {
+                city: Some("Tallinn".to_string()),
+                country: Some("Estonia".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
         })
         .await;
 
@@ -3140,20 +3137,128 @@ async fn test_update_contact_not_found() {
         .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
             contact_id: "nonexistent".to_string(),
             name: Some("New Name".to_string()),
-            code: None,
-            address: None,
-            city: None,
-            postal_code: None,
-            province: None,
-            country: None,
-            tax_operation: None,
-            expenses_account_name: None,
+            ..Default::default()
         })
         .await;
 
     assert!(
         result.contains("error"),
         "should contain error for 404: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_update_contact_type() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Mock PUT /contacts/{id} — verify "type" is sent in the body
+    Mock::given(method("PUT"))
+        .and(path("/api/invoicing/v1/contacts/contact-abc"))
+        .and(body_partial_json(json!({
+            "type": "client"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Updated",
+            "id": "contact-abc"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Mock GET for read-back
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/contacts/contact-abc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "contact-abc",
+            "name": "Acme Corp",
+            "type": "client"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    mount_contacts_page1(&server, json!([]), 0).await;
+    mount_contacts_page2(&server, 0).await;
+
+    let result = mcp
+        .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
+            contact_id: "contact-abc".to_string(),
+            contact_type: Some("client".to_string()),
+            ..Default::default()
+        })
+        .await;
+
+    assert!(
+        result.contains("\"updated\":true"),
+        "should contain updated:true: {result}"
+    );
+    assert!(
+        result.contains("client"),
+        "should contain updated type: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_update_contact_defaults() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Mock PUT — verify nested defaults are sent
+    Mock::given(method("PUT"))
+        .and(path("/api/invoicing/v1/contacts/contact-abc"))
+        .and(body_partial_json(json!({
+            "defaults": {
+                "currency": "eur",
+                "language": "es",
+                "dueDays": 30
+            }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Updated",
+            "id": "contact-abc"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/contacts/contact-abc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "contact-abc",
+            "name": "Acme Corp"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    mount_contacts_page1(&server, json!([]), 0).await;
+    mount_contacts_page2(&server, 0).await;
+
+    let result = mcp
+        .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
+            contact_id: "contact-abc".to_string(),
+            defaults: Some(holded_mcp::holded::types::ContactDefaults {
+                currency: Some("eur".to_string()),
+                language: Some("es".to_string()),
+                due_days: Some(30),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .await;
+
+    assert!(
+        result.contains("\"updated\":true"),
+        "should contain updated:true: {result}"
+    );
+    assert!(
+        !result.contains("\"error\""),
+        "should not contain error: {result}"
     );
 }
 

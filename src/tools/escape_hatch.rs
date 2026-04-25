@@ -60,7 +60,11 @@ pub struct CreateContactParams {
 
 // -- Update Contact --
 
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+use crate::holded::types::{
+    Address, ContactDefaults, ContactNumberingSeries, ShippingAddress, SocialNetworks,
+};
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateContactParams {
     pub contact_id: String,
@@ -70,19 +74,51 @@ pub struct UpdateContactParams {
     #[serde(default)]
     pub code: Option<String>,
     #[serde(default)]
-    pub address: Option<String>,
+    pub trade_name: Option<String>,
     #[serde(default)]
-    pub city: Option<String>,
+    pub email: Option<String>,
     #[serde(default)]
-    pub postal_code: Option<String>,
+    pub mobile: Option<String>,
     #[serde(default)]
-    pub province: Option<String>,
+    pub phone: Option<String>,
+    /// Contact type: supplier, debtor, creditor, client, lead
+    #[serde(rename = "type", default)]
+    pub contact_type: Option<String>,
+    /// When true the contact is a person instead of a company
     #[serde(default)]
-    pub country: Option<String>,
+    pub isperson: Option<bool>,
+    #[serde(default)]
+    pub iban: Option<String>,
+    #[serde(default)]
+    pub swift: Option<String>,
+    #[serde(default)]
+    pub sepa_ref: Option<String>,
+    #[serde(default)]
+    pub sepa_date: Option<f64>,
+    #[serde(default)]
+    pub client_record: Option<i64>,
+    #[serde(default)]
+    pub supplier_record: Option<i64>,
+    #[serde(default)]
+    pub group_id: Option<String>,
+    /// Tax operation: general, intra, impexp, nosujeto, receq, exento (Spain)
     #[serde(default)]
     pub tax_operation: Option<String>,
+    /// Billing address. Replaces the entire object — include all fields you want to keep.
     #[serde(default)]
-    pub expenses_account_name: Option<String>,
+    pub bill_address: Option<Address>,
+    /// Shipping addresses. Replaces the entire array.
+    #[serde(default)]
+    pub shipping_addresses: Option<Vec<ShippingAddress>>,
+    /// Contact defaults. Replaces the entire object — include all fields you want to keep.
+    #[serde(default)]
+    pub defaults: Option<ContactDefaults>,
+    /// Social networks. Replaces the entire object.
+    #[serde(default)]
+    pub social_networks: Option<SocialNetworks>,
+    /// Numbering series (IDs). Replaces the entire object.
+    #[serde(default)]
+    pub numbering_series: Option<ContactNumberingSeries>,
 }
 
 // -- List Documents --
