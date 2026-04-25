@@ -1,4 +1,5 @@
 use clap::Subcommand;
+use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 
 /// CLI subcommands — one per MCP tool + instructions.
@@ -143,13 +144,13 @@ pub fn deserialize_params<T: DeserializeOwned>(
 }
 
 /// Wrapper for params types that need special handling (bare string wrapping).
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, JsonSchema)]
 pub struct PdfPathParams {
     pub pdf_path: String,
 }
 
 /// Wrapper for begin_invoice_upload params.
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, JsonSchema)]
 pub struct BeginInvoiceUploadParams {
     pub pdf_path: String,
 }
@@ -329,4 +330,263 @@ pub fn session_image_paths(session_dir: &std::path::Path, page_count: usize) -> 
                 .to_string()
         })
         .collect()
+}
+
+// -- Schema-based --help augmentation --
+
+use crate::tools::{composite, escape_hatch, utility};
+
+/// Generate a human-readable schema string for a `--params` payload type.
+fn params_help<T: JsonSchema>() -> String {
+    let root = schemars::r#gen::SchemaGenerator::default().into_root_schema_for::<T>();
+    let root_json = serde_json::to_value(&root).expect("schema serialization");
+    let mut out = String::from("--params schema:\n");
+    let mut nested: Vec<(String, serde_json::Value)> = Vec::new();
+    format_object_fields(&root_json, &root_json, &mut out, "  ", &mut nested);
+    for (name, def) in &nested {
+        out.push_str(&format!("\n  {}:\n", name));
+        let mut ignore = Vec::new();
+        format_object_fields(def, &root_json, &mut out, "    ", &mut ignore);
+    }
+    out
+}
+
+/// Format the properties of a JSON Schema object into aligned rows.
+fn format_object_fields(
+    schema: &serde_json::Value,
+    root: &serde_json::Value,
+    out: &mut String,
+    prefix: &str,
+    nested_out: &mut Vec<(String, serde_json::Value)>,
+) {
+    let resolved = resolve_schema_ref(schema, root);
+    let properties = match resolved.get("properties").and_then(|v| v.as_object()) {
+        Some(p) => p,
+        None => return,
+    };
+    let required: std::collections::HashSet<&str> = resolved
+        .get("required")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+
+    // Collect rows: (label, type, description)
+    let mut rows: Vec<(String, String, String)> = Vec::new();
+    for (name, prop) in properties {
+        let is_required = required.contains(name.as_str());
+        let label = if is_required {
+            name.clone()
+        } else {
+            format!("{}?", name)
+        };
+        let (type_str, ref_name) = schema_type_label(prop, root);
+        // Collect nested definitions for display
+        if let Some(ref ref_name) = ref_name {
+            let already_listed = nested_out.iter().any(|(n, _)| n == ref_name);
+            if !already_listed {
+                if let Some(def) = root.get("definitions").and_then(|d| d.get(ref_name)) {
+                    // Only show nested objects (not simple types)
+                    if def.get("properties").is_some() {
+                        nested_out.push((ref_name.clone(), def.clone()));
+                    }
+                }
+            }
+        }
+        let desc = prop_description(prop, root);
+        rows.push((label, type_str, desc));
+    }
+
+    let max_name = rows.iter().map(|(n, _, _)| n.len()).max().unwrap_or(0);
+    let max_type = rows.iter().map(|(_, t, _)| t.len()).max().unwrap_or(0);
+
+    for (label, ty, desc) in &rows {
+        if desc.is_empty() {
+            out.push_str(&format!(
+                "{}{:<wn$}  {}\n",
+                prefix,
+                label,
+                ty,
+                wn = max_name,
+            ));
+        } else {
+            out.push_str(&format!(
+                "{}{:<wn$}  {:<wt$}  {}\n",
+                prefix,
+                label,
+                ty,
+                desc,
+                wn = max_name,
+                wt = max_type,
+            ));
+        }
+    }
+}
+
+/// Follow a `$ref` pointer to its definition, or return the schema as-is.
+fn resolve_schema_ref<'a>(
+    schema: &'a serde_json::Value,
+    root: &'a serde_json::Value,
+) -> &'a serde_json::Value {
+    schema
+        .get("$ref")
+        .and_then(|v| v.as_str())
+        .and_then(|r| r.strip_prefix("#/definitions/"))
+        .and_then(|name| root.get("definitions")?.get(name))
+        .unwrap_or(schema)
+}
+
+/// Derive a compact type label from a JSON Schema property.
+/// Returns (display_name, Option<definition_name>) for nested types.
+fn schema_type_label(
+    schema: &serde_json::Value,
+    root: &serde_json::Value,
+) -> (String, Option<String>) {
+    // Direct $ref
+    if let Some(r) = schema.get("$ref").and_then(|v| v.as_str()) {
+        let name = r
+            .strip_prefix("#/definitions/")
+            .unwrap_or(r)
+            .to_string();
+        return (name.clone(), Some(name));
+    }
+
+    // anyOf — schemars uses this for Option<T> (non-nullable mode)
+    if let Some(any_of) = schema.get("anyOf").and_then(|v| v.as_array()) {
+        let non_null: Vec<&serde_json::Value> = any_of
+            .iter()
+            .filter(|s| s.get("type").and_then(|t| t.as_str()) != Some("null"))
+            .collect();
+        if non_null.len() == 1 {
+            return schema_type_label(non_null[0], root);
+        }
+    }
+
+    // type keyword — may be a string or an array (e.g. ["integer", "null"] for Option<T>)
+    if let Some(ty) = schema.get("type") {
+        let type_str = if let Some(s) = ty.as_str() {
+            s.to_string()
+        } else if let Some(arr) = ty.as_array() {
+            // Filter out "null" (schemars' Option<T> encoding) and take the real type
+            arr.iter()
+                .filter_map(|v| v.as_str())
+                .find(|s| *s != "null")
+                .unwrap_or("any")
+                .to_string()
+        } else {
+            return ("any".into(), None);
+        };
+
+        match type_str.as_str() {
+            "array" => {
+                if let Some(items) = schema.get("items") {
+                    let (inner, ref_name) = schema_type_label(items, root);
+                    (format!("{}[]", inner), ref_name)
+                } else {
+                    ("array".into(), None)
+                }
+            }
+            _ => (type_str, None),
+        }
+    } else {
+        ("any".into(), None)
+    }
+}
+
+/// Extract the description from a property schema, resolving $ref if needed.
+fn prop_description(schema: &serde_json::Value, root: &serde_json::Value) -> String {
+    // Check the property itself first (description may live alongside $ref or anyOf)
+    if let Some(d) = schema.get("description").and_then(|v| v.as_str()) {
+        return d.to_string();
+    }
+    // Resolve $ref and check there
+    let resolved = resolve_schema_ref(schema, root);
+    if !std::ptr::eq(resolved, schema) {
+        if let Some(d) = resolved.get("description").and_then(|v| v.as_str()) {
+            return d.to_string();
+        }
+    }
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn params_help_resolves_optional_types() {
+        let help = params_help::<utility::CalculateParams>();
+        assert!(help.contains("expression"), "missing required field");
+        assert!(help.contains("string"), "expression should be string");
+        assert!(help.contains("roundTo?"), "optional field should have ?");
+        assert!(help.contains("integer"), "roundTo should be integer");
+        assert!(!help.contains("any"), "no unresolved 'any' types: {}", help);
+    }
+
+    #[test]
+    fn params_help_shows_nested_definitions() {
+        let help = params_help::<composite::FinishInvoiceParams>();
+        assert!(help.contains("LineItem"), "should reference LineItem");
+        assert!(help.contains("LineItem:"), "should show LineItem definition");
+        assert!(help.contains("unitPrice"), "LineItem should show unitPrice");
+    }
+
+    #[test]
+    fn params_help_shows_descriptions() {
+        let help = params_help::<composite::FinishInvoiceParams>();
+        assert!(
+            help.contains("Invoice currency"),
+            "should show currency description: {}",
+            help
+        );
+    }
+}
+
+/// Inject `--params` schema help into each subcommand's `after_long_help`.
+pub fn augment_subcommands(mut cmd: clap::Command) -> clap::Command {
+    use composite::*;
+    use escape_hatch::*;
+    use utility::*;
+
+    let schemas: &[(&str, String)] = &[
+        ("list-contacts", params_help::<ListContactsParams>()),
+        ("get-contact", params_help::<GetContactParams>()),
+        ("create-contact", params_help::<CreateContactParams>()),
+        ("update-contact", params_help::<UpdateContactParams>()),
+        ("delete-contact", params_help::<DeleteContactParams>()),
+        (
+            "create-expenses-account",
+            params_help::<CreateExpensesAccountParams>(),
+        ),
+        ("list-documents", params_help::<ListDocumentsParams>()),
+        ("get-document", params_help::<GetDocumentParams>()),
+        ("send-document", params_help::<SendDocumentParams>()),
+        ("update-document", params_help::<UpdateDocumentParams>()),
+        (
+            "list-numbering-series",
+            params_help::<ListNumberingSeriesParams>(),
+        ),
+        ("pay-document", params_help::<PayDocumentParams>()),
+        ("calculate", params_help::<CalculateParams>()),
+        ("get-exchange-rate", params_help::<GetExchangeRateParams>()),
+        (
+            "begin-invoice-upload",
+            params_help::<BeginInvoiceUploadParams>(),
+        ),
+        (
+            "finish-invoice-upload",
+            params_help::<FinishInvoiceParams>(),
+        ),
+        (
+            "find-or-create-supplier",
+            params_help::<FindOrCreateSupplierParams>(),
+        ),
+        ("begin-recreate", params_help::<BeginRecreateParams>()),
+        ("finish-recreate", params_help::<FinishRecreateParams>()),
+        ("render-pdf", params_help::<PdfPathParams>()),
+    ];
+
+    for (name, help) in schemas {
+        cmd = cmd.mut_subcommand(name, |sub| sub.after_long_help(help.clone()));
+    }
+    cmd
 }

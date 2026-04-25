@@ -8,6 +8,7 @@ async fn test_server_reports_tools() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -56,6 +57,7 @@ async fn test_calculate_tool_call() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -108,6 +110,7 @@ async fn test_unknown_tool_returns_error() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -143,6 +146,7 @@ async fn test_graceful_shutdown_sigterm_idle() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut child = tokio::process::Command::new(&binary)
+        .arg("--mcp")
         .env("HOLDED_API_KEY", "smoke-test-key")
         .env_remove("RUST_LOG")
         .stdin(Stdio::piped())
@@ -181,6 +185,7 @@ async fn test_server_reports_prompts() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -207,6 +212,7 @@ async fn test_process_invoice_prompt_content() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -243,6 +249,7 @@ async fn test_invoice_loop_prompt_listed_and_returns_content() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -314,6 +321,7 @@ async fn test_invoice_loop_prompt_requires_invoice_dir() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -340,6 +348,7 @@ async fn test_review_loop_prompt_listed_and_returns_content() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -452,6 +461,7 @@ async fn test_review_loop_prompt_requires_date_from() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -483,6 +493,7 @@ async fn test_review_loop_prompt_requires_date_to() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -514,6 +525,7 @@ async fn test_review_loop_non_interactive_mode() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
@@ -603,6 +615,7 @@ async fn test_review_loop_lists_output_file_arg() {
     let binary = std::env::var("CARGO_BIN_EXE_holded-mcp").unwrap();
 
     let mut cmd = tokio::process::Command::new(&binary);
+    cmd.arg("--mcp");
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 

@@ -53,6 +53,9 @@ async-trait = "0.1"
 thiserror = "2"
 chrono-tz = "0.10"
 
+# Temp directories
+tempfile = "3"
+
 [lints.rust]
 warnings = "deny"
 unused = { level = "deny", priority = -1 }

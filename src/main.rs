@@ -1,6 +1,6 @@
 use std::process;
 
-use clap::Parser;
+use clap::{FromArgMatches, Parser};
 use rmcp::service::ServiceExt;
 
 use holded_mcp::cli::Command;
@@ -29,7 +29,9 @@ async fn main() {
         .with_writer(std::io::stderr)
         .init();
 
-    let cli = Cli::parse();
+    let cmd = holded_mcp::cli::augment_subcommands(Cli::command());
+    let matches = cmd.get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
 
     // --mcp takes precedence: start MCP server
     if cli.mcp {
