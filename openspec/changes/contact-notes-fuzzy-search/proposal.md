@@ -4,11 +4,11 @@ Invoice processing currently auto-creates contacts inside `finish_invoice_upload
 
 ## What Changes
 
-- **BREAKING**: `finish_invoice_upload` removes all `contact_*` fields (`contactName`, `contactNif`, `contactAddress`, `contactCity`, `contactPostalCode`, `contactProvince`, `contactCountry`), replaced by a single required `contactId` field. The LLM must resolve or create the contact before calling this tool.
-- **BREAKING**: `finish_recreate` — same contact field removal, same `contactId` replacement.
-- **BREAKING**: Remove `find_or_create_supplier` MCP tool entirely. Contact resolution is now explicit: `list_contacts` → `create_contact`.
-- Delete internal `resolve_or_create_contact_from_input()` function and `contact_created` from `DocumentCreationResult`.
-- Enhance `list_contacts` MCP tool with optional `nif` (exact match) and `name` (fuzzy match) filter parameters. Fuzzy matching uses Jaro-Winkler (≥0.85 threshold) with Sørensen-Dice fallback, after normalizing names (lowercase, strip legal suffixes like S.L./S.A.U./Inc./Ltd., collapse whitespace). Returns top 3 matches sorted by score, each with a `matchScore` field (0.0–1.0).
+- **BREAKING**: `finish_invoice_upload` removes all contact fields from `FinishInvoiceParams` (`contact_name`, `contact_nif`, `contact_address`, `contact_city`, `contact_postal_code`, `contact_province`, `contact_country` — serialized as camelCase in MCP JSON: `contactName`, `contactNif`, etc.), replaced by a single required `contact_id` field (`contactId` in MCP JSON). The LLM must resolve or create the contact before calling this tool.
+- **BREAKING**: `finish_recreate` (`FinishRecreateParams`) — same contact field removal, same `contact_id` replacement.
+- **BREAKING**: Remove `find_or_create_supplier` MCP tool entirely, along with its params type `FindOrCreateSupplierParams` and result type `FindOrCreateSupplierResult` (both in `src/tools/composite.rs`). Contact resolution is now explicit: `list_contacts` → `create_contact`.
+- Delete internal `resolve_or_create_contact_from_input()` function (in `src/server.rs`) and `contact_created` field from `DocumentCreationResult` (in `src/tools/composite.rs`).
+- Enhance `list_contacts` MCP tool (params in `src/tools/escape_hatch.rs`, implementation in `src/server.rs`) with optional `nif` and `name` filter parameters (OR'd when both present). NIF matching: normalize (strip dashes/dots/spaces/country prefix), then fuzzy-match via `strsim::normalized_levenshtein` (≥0.80 threshold) — shows all matches with full contact data so LLM can decide. Name matching: normalize (lowercase, strip legal suffixes like S.L./S.A.U./Inc./Ltd., collapse whitespace), then fuzzy-match via Jaro-Winkler with Sørensen-Dice fallback (≥0.85 threshold), return top 3. All matches include a `matchScore` field (0.0–1.0). Note color convention: `ContactNote.color` (in `src/holded/types.rs`) value `"warning"` identifies processing instruction notes — this is a valid Holded API color value.
 - Add `strsim` crate dependency for fuzzy string matching algorithms.
 - Add name normalization module for legal suffix stripping and text cleanup.
 - Update all 4 prompt files (`instructions.md`, `process-invoice.md`, `invoice-loop.md`, `review-loop.md`) to:
@@ -31,7 +31,8 @@ Invoice processing currently auto-creates contacts inside `finish_invoice_upload
 ## Impact
 
 - **MCP tool API (breaking)**: `finish_invoice_upload`, `finish_recreate` parameter signatures change. `find_or_create_supplier` removed. `list_contacts` gains new optional params.
-- **Internal server code**: `resolve_or_create_contact_from_input()` deleted. `DocumentCreationInput` and `DocumentCreationResult` structs simplified. `create_verify_attach_document` pipeline updated.
+- **Internal server code**: `resolve_or_create_contact_from_input()` deleted from `src/server.rs`. `DocumentCreationInput` and `DocumentCreationResult` structs simplified in `src/tools/composite.rs`. `create_verify_attach_document` pipeline in `src/server.rs` updated to use provided `contact_id` directly.
+- **Tests**: `tests/smoke.rs` asserts `find_or_create_supplier` exists in tool list — must be updated. `tests/integration.rs` has tests calling `find_or_create_supplier` — must be updated or replaced.
 - **Dependencies**: New `strsim = "0.11"` crate.
 - **Prompts**: All 4 prompt files in `prompts/` rewritten to reflect new workflow.
 - **Downstream LLM behavior**: Any LLM session using these prompts will follow the new contact-first workflow. Old sessions with cached prompts will break on `finish_invoice_upload` (missing `contactId`, extra `contact_*` fields rejected).
