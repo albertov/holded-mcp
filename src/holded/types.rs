@@ -116,7 +116,7 @@ pub struct Contact {
     pub bill_address: Option<Address>,
     #[serde(rename = "taxOperation", default)]
     pub tax_operation: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "option_string_or_number")]
     pub r#type: Option<String>,
     #[serde(default)]
     pub defaults: Option<ContactDefaults>,
@@ -129,7 +129,7 @@ pub struct Address {
     pub address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub city: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
     pub postal_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub province: Option<String>,
@@ -144,11 +144,11 @@ pub struct Address {
 pub struct ContactDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expenses_account_record: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
     pub expenses_account_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sales_account_record: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
     pub sales_account_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub due_days: Option<i64>,
@@ -157,18 +157,18 @@ pub struct ContactDefaults {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purchases_tax: Option<i64>,
     /// "Yes" or "No"
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
     pub accumulate_in_form347: Option<String>,
     /// Valid payment method ID
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
     pub payment_method: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discount: Option<i64>,
     /// Currency ISO code in lowercase (e.g. eur, usd)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
     pub currency: Option<String>,
     /// Language code: es, en, fr, de, it, ca, eu
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
     pub language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_trade_name_on_docs: Option<bool>,
@@ -694,6 +694,42 @@ mod tests {
         assert_eq!(contact.id.as_deref(), Some("xyz789"));
         assert_eq!(contact.name.as_deref(), Some("Test"));
         assert_eq!(contact.nif.as_deref(), Some("NIF123"));
+    }
+
+    /// Bug: Holded API returns integer 0 for string fields like type,
+    /// paymentMethod, and postalCode. Deserialization must not crash.
+    #[test]
+    fn contact_deserializes_integer_string_fields() {
+        let json = r#"{
+            "id": "abc123",
+            "name": "Bright!Tax",
+            "code": "US12345",
+            "type": 0,
+            "billAddress": {
+                "address": "123 Main St",
+                "city": "New York",
+                "postalCode": 10001,
+                "province": "NY",
+                "country": "US"
+            },
+            "defaults": {
+                "paymentMethod": 0,
+                "expensesAccountName": 0,
+                "currency": 0,
+                "language": 0,
+                "accumulateInForm347": 0,
+                "dueDays": 30
+            }
+        }"#;
+        let contact: Contact =
+            serde_json::from_str(json).expect("integer string fields should not crash");
+        assert_eq!(contact.r#type.as_deref(), Some("0"));
+        let addr = contact.bill_address.unwrap();
+        assert_eq!(addr.postal_code.as_deref(), Some("10001"));
+        let defaults = contact.defaults.unwrap();
+        assert_eq!(defaults.payment_method.as_deref(), Some("0"));
+        assert_eq!(defaults.expenses_account_name.as_deref(), Some("0"));
+        assert_eq!(defaults.due_days, Some(30));
     }
 
     /// Document entity uses "id", "docNumber", "contact", "products".
