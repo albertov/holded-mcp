@@ -1,16 +1,42 @@
-Holded MCP server for processing purchase invoices. Use the `process_invoice` prompt for the full workflow.
+Holded MCP server for processing purchase expense documents. Use the `process_invoice` prompt for the full workflow.
+
+## Document Scope — Process ALL Expense PDFs
+
+**NEVER skip a PDF.** Every PDF in the processing directory is a business expense that must be imported into Holded. This includes but is not limited to:
+
+- **Invoices** (facturas) — from suppliers, freelancers, SaaS vendors
+- **Receipts** (recibos, tickets) — simplified purchase receipts
+- **Social security charges** — TGSS liquidation notices, contribution statements
+- **Bank extracts/statements** — proving charges were debited (social security, taxes, loan payments, fees)
+- **Tax notices** — AEAT payments, IBI, IAE, other tax assessments
+- **Payroll documents** — nóminas, finiquitos
+- **Government fees** — tasas, multas, registrations
+- **Any other document** that evidences a business expense or payment
+
+If a PDF is not a traditional invoice, it is STILL a valid expense document. Adapt the extraction rules to the document type — extract what exists, skip fields that don't apply.
 
 ## Critical Rules
 
 1. **NEVER hallucinate.** Only extract values explicitly visible in the document. If a field is missing, ambiguous, or unreadable → omit it (pass null/skip the field). Making up data creates accounting errors.
-2. **Contact = SELLER, not buyer.** `contactName`, `contactNif`, `contactAddress`, `contactCity`, etc. refer to the **SELLER / SUPPLIER / PROVEEDOR** — the company that ISSUED the invoice. They are NOT the customer or buyer. The buyer is us — ignore our own data.
-3. **NIF is the SELLER's tax ID, NEVER the buyer's.** Invoices show two tax IDs: the seller's and the buyer's (ours). Pick the one next to the seller/supplier/emisor name. If unsure which is which: the seller is the entity at the TOP of the invoice or the one labelled "emisor"/"proveedor"/"from". The buyer is labelled "cliente"/"destinatario"/"to"/"bill to".
-4. **EU sellers MUST have a VAT number.** EU invoices are legally required to show VAT/NIF/CIF/Tax ID. Check header, footer, sidebar, and fine print.
+2. **Contact = ISSUER, not buyer.** `contactName`, `contactNif`, `contactAddress`, `contactCity`, etc. refer to the entity that **ISSUED the document or received the payment** — the supplier, government body, or institution. They are NOT us (the buyer/payer). Ignore our own data.
+   - For invoices: the SELLER / SUPPLIER / PROVEEDOR.
+   - For social security: the TGSS (Tesorería General de la Seguridad Social).
+   - For tax notices: the AEAT or relevant tax authority.
+   - For bank charges: the bank itself.
+   - For receipts: the business that issued the receipt.
+3. **NIF is the ISSUER's tax ID, NEVER ours.** Documents may show two tax IDs: the issuer's and ours. Pick the issuer's. For invoices: the seller is at the TOP or labelled "emisor"/"proveedor"/"from"; the buyer is "cliente"/"destinatario"/"to"/"bill to".
+4. **EU commercial entities MUST have a VAT number.** EU invoices are legally required to show VAT/NIF/CIF/Tax ID. Check header, footer, sidebar, and fine print. Government bodies and institutions also have NIFs — look for them in the document header or footer.
    - **Non-EU sellers**: generate a dummy NIF in the format `B000000XX` where XX is a sequential number. Use `list_contacts` to check existing dummy NIFs and pick the next available number (e.g., if `B00000001` and `B00000002` exist, use `B00000003`). The first 5 digits after `B` must always be `0`.
-5. **Taxes go in line item fields, NOT as separate line items.** IVA/VAT goes in `vatPercent` on the same line item. Retention/IRPF goes in `retentionPercent`. NEVER create a separate line item for a tax line. If the invoice lists "I.V.A. 21%" as a line, that is NOT a product — put `21` in `vatPercent` of the corresponding product item.
+5. **Taxes go in line item fields, NOT as separate line items.** IVA/VAT goes in `vatPercent` on the same line item. Retention/IRPF goes in `retentionPercent`. NEVER create a separate line item for a tax line. If the document lists "I.V.A. 21%" as a line, that is NOT a product — put `21` in `vatPercent` of the corresponding product item. Note: many non-invoice expense documents (social security, bank charges, government fees) have NO VAT — omit `vatPercent` in those cases.
    - **Reverse charge (ISP) requires TWO actions:** (1) pass `vatPercent: "p_iva_invsuj"` on every line item — this composite key self-assesses VAT on both sides; do NOT pass `"0"` or omit the field, and (2) set the supplier's `taxOperation` to `"intra"` via `find_or_create_supplier`.
-6. **Every invoice MUST have an invoice number.** The `supplierInvoiceNum` field is mandatory. Every real invoice has one — search all pages thoroughly.
-7. **Always consult existing data before creating.** Use `find_or_create_supplier` to match suppliers (avoids duplicates). Use `list_expenses_accounts` to pick the best expense category for each invoice — never guess account names.
+6. **Every document MUST have a reference number.** The `supplierInvoiceNum` field is mandatory. Use the most specific identifier available:
+   - Invoices: invoice number ("Nº factura", "Invoice #", "Ref")
+   - Receipts: receipt or ticket number
+   - Social security: liquidation number, reference, or period (e.g., "2026/03")
+   - Bank extracts: statement number, transaction reference, or date range
+   - Tax notices: assessment number, reference, or period
+   - If no reference number exists anywhere in the document, use the document date as a last resort (e.g., "2026-03-15"). NEVER skip a document because it lacks a traditional invoice number.
+7. **Always consult existing data before creating.** Use `find_or_create_supplier` to match contacts (avoids duplicates). Use `list_expenses_accounts` to pick the best expense category for each document — never guess account names.
 8. **NEVER do arithmetic mentally.** Always use the `calculate` tool for any computation — totals, subtotals, unit prices, verifications, currency conversions. LLMs make silent rounding and arithmetic errors. The `calculate` tool uses exact decimal math.
 
 ### Special-Case NIFs
@@ -20,6 +46,15 @@ These vendors omit their NIF from invoices. Use the value from this table:
 | Vendor    | NIF        |
 |-----------|------------|
 | Anthropic | 86-1696045 |
+
+### Well-Known Institutional NIFs
+
+These government bodies and institutions are common expense issuers:
+
+| Entity | NIF | Typical Documents |
+|--------|-----|-------------------|
+| TGSS (Seguridad Social) | Q2827002C | Social security contributions |
+| AEAT (Hacienda) | Q2826000H | Tax assessments, VAT returns |
 
 ## Currency & Exchange Rates
 

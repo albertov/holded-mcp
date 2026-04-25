@@ -1,6 +1,6 @@
 # Review Loop
 
-Review purchase invoices for a date range: list documents, visually verify each against its PDF, check contact data, report discrepancies, fix if confirmed, then compress context.
+Review purchase expense documents for a date range: list documents, visually verify each against its PDF, check contact data, report discrepancies, fix if confirmed, then compress context. Covers all document types — invoices, receipts, social security charges, bank extracts, tax notices, and any other expense document.
 
 ## Mode: ${INTERACTIVE_LABEL}
 
@@ -20,7 +20,7 @@ ${MODE_INSTRUCTIONS}
 
 4. **Compress context** — only AFTER discrepancies have been recorded (if any).
    - Call `compress` after the iteration is complete.
-   - Include: document ID, invoice number, supplier name, verification result (OK or list of discrepancies), fixes applied (if any), and how many documents remain.
+   - Include: document ID, reference number, issuer/supplier name, document type, verification result (OK or list of discrepancies), fixes applied (if any), and how many documents remain.
 
 5. **Continue** — pick the next unreviewed document from the list. When the current page is exhausted and `hasMore` was true, fetch the next page. **Never stop the loop early** unless a fatal error prevents continuing (e.g. server unreachable). Individual document errors or discrepancies are not reasons to stop.
 
@@ -40,15 +40,15 @@ This returns:
 
 ### Step 2: Verify Invoice Data
 
-Compare the PDF images against the stored data field by field:
+Compare the PDF images against the stored data field by field (adapt to document type — not all fields apply to all documents):
 
 | Field | PDF Source | Stored Field |
 |-------|-----------|--------------|
-| Invoice number | "No factura", "Invoice #", etc. | `invoice_num` |
-| Invoice date | Issue date on PDF | `date` |
-| Supplier name | Seller/issuer header | `contact_name` |
-| Line items | Product/service lines | `items[]` — check `name`, `qty`, `unit_price` |
-| VAT/tax rates | Tax lines or per-item rates | `items[].taxes` |
+| Reference number | "Nº factura", "Invoice #", receipt no., liquidation ref., etc. | `invoice_num` |
+| Document date | Issue/liquidation/statement date on PDF | `date` |
+| Issuer name | Seller/issuer/institution header | `contact_name` |
+| Line items | Product/service/charge lines | `items[]` — check `name`, `qty`, `unit_price` |
+| VAT/tax rates | Tax lines or per-item rates (may be absent for SS, bank, govt docs) | `items[].taxes` |
 | Discount | Per-item or global discount | `items[].discount_percent` |
 | Subtotal | Pre-tax total | `subtotal` |
 | Total | Final amount on PDF | `total` |
@@ -61,23 +61,23 @@ Compare the PDF images against the stored data field by field:
 
 From the document's `contact_id`, call `get_contact(contact_id="<contact_id>")`.
 
-Compare the PDF's seller/supplier information against the stored contact:
+Compare the PDF's issuer information against the stored contact:
 
 | Field | PDF Source | Contact Field |
 |-------|-----------|---------------|
-| Company name | Seller header | `name` |
-| Tax ID (NIF/CIF/VAT) | Seller's tax ID | `nif` |
-| Street address | Seller address block | `billAddress.address` |
-| City | Seller address | `billAddress.city` |
-| Postal code | Seller address | `billAddress.postalCode` |
-| Province | Seller address | `billAddress.province` |
-| Country | Seller address | `billAddress.country` |
+| Company/institution name | Issuer header | `name` |
+| Tax ID (NIF/CIF/VAT) | Issuer's tax ID | `nif` |
+| Street address | Issuer address block | `billAddress.address` |
+| City | Issuer address | `billAddress.city` |
+| Postal code | Issuer address | `billAddress.postalCode` |
+| Province | Issuer address | `billAddress.province` |
+| Country | Issuer address | `billAddress.country` |
 | Tax operation | Intra-EU / reverse charge indicators | `taxOperation` |
 
 **Tax operation check:**
 - If the PDF shows intra-EU reverse charge indicators ("Inversión sujeto pasivo", "Reverse charge", "Art. 196 Directive 2006/112/EC"), `taxOperation` should be `"intra"`.
-- If the supplier is non-EU (import), `taxOperation` should be `"impexp"`.
-- Otherwise, `taxOperation` should typically be `"general"`.
+- If the issuer is non-EU (import), `taxOperation` should be `"impexp"`.
+- For government bodies (TGSS, AEAT) and domestic suppliers, `taxOperation` should typically be `"general"`.
 
 ### Step 4: Compile Results
 
@@ -93,14 +93,14 @@ ${STEP5_FIX_BLOCK}
 ## What to Check, What to Skip
 
 ### Always verify:
-- Invoice number matches exactly
+- Reference/invoice number matches exactly
 - Date matches
 - Line item descriptions are reasonable (typos, truncation, missing items)
 - Unit prices and quantities match the PDF
-- Tax rates are correct (especially reverse charge / ISP)
+- Tax rates are correct (especially reverse charge / ISP; some documents like SS and govt charges have no VAT — verify absence is correct)
 - Total matches (use `calculate` to cross-check)
-- Supplier NIF matches the PDF
-- Tax operation is consistent with the invoice type
+- Issuer/supplier NIF matches the PDF
+- Tax operation is consistent with the document type
 
 ### Acceptable differences (not discrepancies):
 - Minor formatting: "Calle Mayor, 1" vs "Calle Mayor 1"
@@ -108,6 +108,23 @@ ${STEP5_FIX_BLOCK}
 - Case differences in names
 - Country name variants: "España" vs "Espana" vs "ES"
 - Empty stored fields when PDF also lacks the data
+
+### Special-Case NIFs
+
+These vendors omit their NIF from invoices. Do NOT flag these as discrepancies:
+
+| Vendor    | NIF        |
+|-----------|------------|
+| Anthropic | 86-1696045 |
+
+### Well-Known Institutional NIFs
+
+These government bodies are common expense issuers. Verify their NIFs match:
+
+| Entity | NIF |
+|--------|-----|
+| TGSS (Seguridad Social) | Q2827002C |
+| AEAT (Hacienda) | Q2826000H |
 
 ### Cannot fix via API:
 - Wrong supplier/contact assigned (must delete and recreate document)
