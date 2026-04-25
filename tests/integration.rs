@@ -116,6 +116,17 @@ fn assert_begin_upload_result(result: rmcp::model::CallToolResult, expected_page
     }
 }
 
+/// Extract the first text block from a `CallToolResult`, unwrapping the Result.
+fn extract_text(result: Result<rmcp::model::CallToolResult, rmcp::Error>) -> String {
+    let ctr = result.expect("tool call should succeed");
+    ctr.content
+        .first()
+        .and_then(|c| c.as_text())
+        .expect("first content block should be text")
+        .text
+        .clone()
+}
+
 // -- Helpers for pagination --
 
 // all_contacts() paginates: page=1 returns contacts, page=2 returns [] to stop.
@@ -2028,12 +2039,14 @@ async fn test_get_document_empty_shell_warning() {
         .mount(&server)
         .await;
 
-    let result = mcp
-        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+    let result = extract_text(
+        mcp.get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-empty".to_string(),
+            include_pdf: false,
         })
-        .await;
+        .await,
+    );
 
     assert!(
         result.contains("warnings"),
@@ -2075,12 +2088,14 @@ async fn test_get_document_no_warning_for_valid() {
         .mount(&server)
         .await;
 
-    let result = mcp
-        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+    let result = extract_text(
+        mcp.get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-valid".to_string(),
+            include_pdf: false,
         })
-        .await;
+        .await,
+    );
 
     assert!(
         !result.contains("warnings"),
@@ -2122,12 +2137,14 @@ async fn test_get_document_currency_warning() {
         .mount(&server)
         .await;
 
-    let result = mcp
-        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+    let result = extract_text(
+        mcp.get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-usd".to_string(),
+            include_pdf: false,
         })
-        .await;
+        .await,
+    );
 
     assert!(
         result.contains("warnings"),
@@ -2165,12 +2182,14 @@ async fn test_get_document_no_currency_warning_for_eur() {
         .mount(&server)
         .await;
 
-    let result = mcp
-        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+    let result = extract_text(
+        mcp.get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-eur".to_string(),
+            include_pdf: false,
         })
-        .await;
+        .await,
+    );
 
     assert!(
         !result.contains("warnings"),
@@ -2201,12 +2220,14 @@ async fn test_get_document_no_currency_warning_for_string_one() {
         .mount(&server)
         .await;
 
-    let result = mcp
-        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+    let result = extract_text(
+        mcp.get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-eur2".to_string(),
+            include_pdf: false,
         })
-        .await;
+        .await,
+    );
 
     assert!(
         !result.contains("warnings"),
@@ -2246,12 +2267,14 @@ async fn test_get_document_includes_attachments() {
         .mount(&server)
         .await;
 
-    let result = mcp
-        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+    let result = extract_text(
+        mcp.get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-att".to_string(),
+            include_pdf: false,
         })
-        .await;
+        .await,
+    );
 
     assert!(
         result.contains("attachments"),
@@ -2297,12 +2320,14 @@ async fn test_get_document_no_attachments_when_empty() {
         .mount(&server)
         .await;
 
-    let result = mcp
-        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
+    let result = extract_text(
+        mcp.get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-noatt".to_string(),
+            include_pdf: false,
         })
-        .await;
+        .await,
+    );
 
     assert!(
         !result.contains("attachments"),
@@ -2592,10 +2617,10 @@ async fn test_list_documents_offset() {
     );
 }
 
-// -- review_document currency warning --
+// -- get_document with includePdf returns data + images --
 
 #[tokio::test]
-async fn test_review_document_currency_warning() {
+async fn test_get_document_include_pdf_currency_warning() {
     let server = mock_server().await;
     let client = client_for_server(&server);
     let mcp = HoldedMcp::new(client, None);
@@ -2646,23 +2671,29 @@ async fn test_review_document_currency_warning() {
         .await;
 
     let result = mcp
-        .review_document(holded_mcp::tools::escape_hatch::ReviewDocumentParams {
+        .get_document(holded_mcp::tools::escape_hatch::GetDocumentParams {
             doc_type: "purchase".to_string(),
             document_id: "doc-usd-review".to_string(),
+            include_pdf: true,
         })
         .await;
 
-    // review_document returns CallToolResult, extract the text content
-    let result = result.expect("review_document should succeed");
+    let result = result.expect("get_document with includePdf should succeed");
+
+    // Should have text content + at least one image block
+    assert!(
+        result.content.len() >= 2,
+        "should have text + image blocks, got {} blocks",
+        result.content.len()
+    );
+
     let text_content = result
         .content
-        .iter()
-        .filter_map(|c| match &c.raw {
-            rmcp::model::RawContent::Text(t) => Some(t.text.as_str()),
-            _ => None,
-        })
-        .next()
-        .expect("should have text content");
+        .first()
+        .and_then(|c| c.as_text())
+        .expect("first content block should be text")
+        .text
+        .as_str();
 
     assert!(
         text_content.contains("warnings"),
@@ -2676,6 +2707,89 @@ async fn test_review_document_currency_warning() {
         text_content.contains("1.17"),
         "warning should mention exchange rate: {text_content}"
     );
+    assert!(
+        text_content.contains("pdfPages"),
+        "should contain pdfPages count: {text_content}"
+    );
+
+    // Verify image blocks
+    let image = result
+        .content
+        .get(1)
+        .and_then(|c| c.as_image())
+        .expect("second content block should be an image");
+    assert_eq!(image.mime_type, "image/png", "image should be PNG");
+    assert!(!image.data.is_empty(), "image data should not be empty");
+}
+
+// -- render_pdf --
+
+#[tokio::test]
+async fn test_render_pdf_valid_file() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let pdf_bytes = sample_renderable_pdf_bytes(2);
+    let pdf_path = write_temp_pdf_file(&pdf_bytes);
+
+    let result = mcp
+        .render_pdf(pdf_path.to_string_lossy().to_string())
+        .await
+        .expect("render_pdf should succeed");
+
+    // First block is metadata text
+    let metadata_text = result
+        .content
+        .first()
+        .and_then(|c| c.as_text())
+        .expect("first content block should be text");
+    let metadata: serde_json::Value =
+        serde_json::from_str(&metadata_text.text).expect("metadata should be valid JSON");
+    assert_eq!(
+        metadata.get("pages").and_then(serde_json::Value::as_u64),
+        Some(2),
+        "should report 2 pages"
+    );
+
+    // Should have metadata + 2 image blocks
+    assert_eq!(result.content.len(), 3, "should have 1 text + 2 image blocks");
+
+    for (i, content) in result.content.iter().skip(1).enumerate() {
+        let image = content.as_image().expect("should be an image block");
+        assert_eq!(image.mime_type, "image/png", "image {} should be PNG", i);
+        assert!(!image.data.is_empty(), "image {} should have data", i);
+    }
+
+    std::fs::remove_file(&pdf_path).ok();
+}
+
+#[tokio::test]
+async fn test_render_pdf_invalid_file() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // Write a non-PDF file
+    let path = std::env::temp_dir().join(format!("holded-mcp-test-{}.txt", uuid::Uuid::new_v4()));
+    std::fs::write(&path, b"This is not a PDF").expect("write should succeed");
+
+    let result = mcp.render_pdf(path.to_string_lossy().to_string()).await;
+    assert!(result.is_err(), "render_pdf should fail for non-PDF file");
+
+    std::fs::remove_file(&path).ok();
+}
+
+#[tokio::test]
+async fn test_render_pdf_missing_file() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    let result = mcp
+        .render_pdf("/tmp/nonexistent-holded-mcp-test.pdf".to_string())
+        .await;
+    assert!(result.is_err(), "render_pdf should fail for missing file");
 }
 
 // -- update_document rejects approved --
@@ -3034,6 +3148,69 @@ async fn test_update_contact_not_found() {
             country: None,
             tax_operation: None,
             expenses_account_name: None,
+        })
+        .await;
+
+    assert!(
+        result.contains("error"),
+        "should contain error for 404: {result}"
+    );
+}
+
+// -- delete_contact tests --
+
+#[tokio::test]
+async fn test_delete_contact_success() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    Mock::given(method("DELETE"))
+        .and(path("/api/invoicing/v1/contacts/contact-to-delete"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Successfully deleted",
+            "id": "contact-to-delete"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .delete_contact(holded_mcp::tools::escape_hatch::DeleteContactParams {
+            contact_id: "contact-to-delete".to_string(),
+        })
+        .await;
+
+    assert!(
+        result.contains("\"status\":1"),
+        "should contain status 1: {result}"
+    );
+    assert!(
+        result.contains("Successfully deleted"),
+        "should contain success info: {result}"
+    );
+}
+
+#[tokio::test]
+async fn test_delete_contact_not_found() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    Mock::given(method("DELETE"))
+        .and(path("/api/invoicing/v1/contacts/nonexistent"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": 0,
+            "info": "Contact not found"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .delete_contact(holded_mcp::tools::escape_hatch::DeleteContactParams {
+            contact_id: "nonexistent".to_string(),
         })
         .await;
 

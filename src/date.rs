@@ -55,6 +55,24 @@ impl IsoDate {
             .timestamp()
     }
 
+    /// Timestamp for end of day (23:59:59) in the Holded timezone.
+    /// Use for date range upper bounds so the entire day is included.
+    pub fn to_end_of_day_timestamp(&self) -> i64 {
+        self.0
+            .and_hms_opt(23, 59, 59)
+            .unwrap()
+            .and_local_timezone(*HOLDED_TZ)
+            .single()
+            .unwrap_or_else(|| {
+                self.0
+                    .and_hms_opt(23, 0, 0)
+                    .unwrap()
+                    .and_local_timezone(*HOLDED_TZ)
+                    .unwrap()
+            })
+            .timestamp()
+    }
+
     pub fn from_timestamp(ts: i64) -> Option<Self> {
         DateTime::<Utc>::from_timestamp(ts, 0).map(|dt| {
             let local = dt.with_timezone(&*HOLDED_TZ);
@@ -116,6 +134,16 @@ mod tests {
         // i.e. 2024-05-20T22:00:00Z — current code wrongly returns May 20
         let date = IsoDate::from_timestamp(1716242400).unwrap();
         assert_eq!(date.0.to_string(), "2024-05-21");
+    }
+
+    #[test]
+    fn test_to_end_of_day_timestamp() {
+        // 2024-12-31 end of day in CET (UTC+1) = 2024-12-31T22:59:59Z
+        let date = IsoDate::parse("2024-12-31").unwrap();
+        let start = date.to_timestamp();
+        let end = date.to_end_of_day_timestamp();
+        // End of day should be 23h59m59s after start of day
+        assert_eq!(end - start, 23 * 3600 + 59 * 60 + 59);
     }
 
     proptest! {

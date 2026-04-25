@@ -26,6 +26,14 @@ pub struct GetContactParams {
     pub contact_id: String,
 }
 
+// -- Delete Contact --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteContactParams {
+    pub contact_id: String,
+}
+
 // -- Create Contact --
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -113,15 +121,9 @@ pub struct ListDocumentsParams {
 pub struct GetDocumentParams {
     pub doc_type: String,
     pub document_id: String,
-}
-
-// -- Review Document --
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ReviewDocumentParams {
-    pub doc_type: String,
-    pub document_id: String,
+    /// When true, also fetch and render the attached PDF as page images.
+    #[serde(default)]
+    pub include_pdf: bool,
 }
 
 // -- Send Document --

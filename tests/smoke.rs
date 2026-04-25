@@ -33,7 +33,7 @@ async fn test_server_reports_tools() {
     assert!(names.contains(&"send_document"));
     assert!(names.contains(&"pay_document"));
 
-    assert_eq!(tools.len(), 22, "Expected 22 tools, got: {:?}", names);
+    assert_eq!(tools.len(), 23, "Expected 23 tools, got: {:?}", names);
 
     for tool in &tools {
         let as_json = serde_json::to_value(tool).expect("tool should serialize to JSON");
@@ -132,7 +132,7 @@ async fn test_unknown_tool_returns_error() {
         .list_tools(rmcp::model::PaginatedRequestParam::default())
         .await
         .expect("server should still be alive after unknown tool error");
-    assert_eq!(tools.tools.len(), 22, "server should not crash after error");
+    assert_eq!(tools.tools.len(), 23, "server should not crash after error");
 
     running.cancel().await.ok();
 }
@@ -421,8 +421,8 @@ async fn test_review_loop_prompt_listed_and_returns_content() {
             "Interactive mode should instruct to pause"
         );
         assert!(
-            text.contains("review_document"),
-            "Prompt should reference review_document tool"
+            text.contains("get_document"),
+            "Prompt should reference get_document tool"
         );
         assert!(
             text.contains("get_contact"),

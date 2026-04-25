@@ -32,7 +32,7 @@ For each document, perform two checks: **invoice data** and **contact data**.
 
 ### Step 1: Visual Review
 
-Call `review_document(doc_type="invoiceproviders", document_id="<doc_id>")`.
+Call `get_document(doc_type="invoiceproviders", document_id="<doc_id>", includePdf=true)`.
 
 This returns:
 - **PDF page images** — the original invoice as rendered PNGs.
@@ -135,7 +135,7 @@ These government bodies are common expense issuers. Verify their NIFs match:
 ## Completion Checklist
 
 After each iteration, confirm:
-- [ ] `review_document` was called for the current document
+- [ ] `get_document` with `includePdf=true` was called for the current document
 - [ ] PDF images were examined (all pages)
 - [ ] Stored invoice data was compared field by field
 - [ ] `get_contact` was called to verify contact data

@@ -247,6 +247,7 @@ impl ServerHandler for HoldedMcp {
             Self::get_contact_tool_attr(),
             Self::create_contact_tool_attr(),
             Self::update_contact_tool_attr(),
+            Self::delete_contact_tool_attr(),
             Self::list_taxes_tool_attr(),
             Self::list_expenses_accounts_tool_attr(),
             Self::create_expenses_account_tool_attr(),
@@ -256,7 +257,7 @@ impl ServerHandler for HoldedMcp {
             Self::list_numbering_series_tool_attr(),
             Self::list_treasuries_tool_attr(),
             Self::pay_document_tool_attr(),
-            Self::review_document_tool_attr(),
+            Self::render_pdf_tool_attr(),
             Self::update_document_tool_attr(),
             Self::get_exchange_rate_tool_attr(),
             Self::begin_recreate_tool_attr(),
@@ -283,6 +284,7 @@ impl ServerHandler for HoldedMcp {
             "get_contact" => Self::get_contact_tool_call(tcc).await,
             "create_contact" => Self::create_contact_tool_call(tcc).await,
             "update_contact" => Self::update_contact_tool_call(tcc).await,
+            "delete_contact" => Self::delete_contact_tool_call(tcc).await,
             "list_taxes" => Self::list_taxes_tool_call(tcc).await,
             "list_expenses_accounts" => Self::list_expenses_accounts_tool_call(tcc).await,
             "create_expenses_account" => Self::create_expenses_account_tool_call(tcc).await,
@@ -292,7 +294,7 @@ impl ServerHandler for HoldedMcp {
             "list_numbering_series" => Self::list_numbering_series_tool_call(tcc).await,
             "list_treasuries" => Self::list_treasuries_tool_call(tcc).await,
             "pay_document" => Self::pay_document_tool_call(tcc).await,
-            "review_document" => Self::review_document_tool_call(tcc).await,
+            "render_pdf" => Self::render_pdf_tool_call(tcc).await,
             "update_document" => Self::update_document_tool_call(tcc).await,
             "get_exchange_rate" => Self::get_exchange_rate_tool_call(tcc).await,
             "begin_recreate" => Self::begin_recreate_tool_call(tcc).await,
@@ -639,7 +641,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "begin_recreate",
-        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document.\n\n⛔ NEVER call get_document or review_document on a document you are recreating — not before begin_recreate, not between begin_recreate and finish_recreate, not at any point during the recreate workflow. The old document's metadata is WRONG (that is why you are recreating it). Reading it will contaminate your extraction with incorrect values. Extract ALL data fresh from the PDF images returned here, then call finish_recreate.",
+        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document.\n\n⛔ NEVER call get_document on a document you are recreating — not before begin_recreate, not between begin_recreate and finish_recreate, not at any point during the recreate workflow. The old document's metadata is WRONG (that is why you are recreating it). Reading it will contaminate your extraction with incorrect values. Extract ALL data fresh from the PDF images returned here, then call finish_recreate.",
         vis = pub
     )]
     pub async fn begin_recreate(
@@ -744,7 +746,7 @@ impl HoldedMcp {
             "uuid": uuid.to_string(),
             "pages": page_count,
             "instructions": "Extract ALL data from the PDF images below. \
-                Do NOT call get_document or review_document — the old document's data is wrong. \
+                Do NOT call get_document — the old document's data is wrong. \
                 After extraction, call finish_recreate with the corrected values.",
         });
 
@@ -761,7 +763,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "finish_recreate",
-        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document or review_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
+        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.",
         vis = pub
     )]
     pub async fn finish_recreate(
@@ -1237,6 +1239,14 @@ impl HoldedMcp {
         }
     }
 
+    #[tool(name = "delete_contact", description = "Delete a contact by ID. The contact should have no documents associated with it — reassign or delete documents first. Holded may reject deletion if documents still reference this contact.", vis = pub)]
+    pub async fn delete_contact(&self, #[tool(param)] params: DeleteContactParams) -> String {
+        match self.client.delete_contact(&params.contact_id).await {
+            Ok(resp) => serde_json::json!({ "status": resp.status, "info": resp.info }).to_string(),
+            Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
+        }
+    }
+
     #[tool(name = "create_contact", description = "Create a new contact", vis = pub)]
     pub async fn create_contact(&self, #[tool(param)] params: CreateContactParams) -> String {
         let contact = NewContact {
@@ -1444,7 +1454,7 @@ impl HoldedMcp {
             .date_to
             .as_ref()
             .and_then(|d| IsoDate::parse(d).ok())
-            .map(|d| d.to_timestamp());
+            .map(|d| d.to_end_of_day_timestamp());
 
         let client_params = crate::holded::types::ListDocumentsParams {
             date_from,
@@ -1510,57 +1520,131 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The whole point of recreation is that the stored data is WRONG. Reading it will bias your extraction from the PDF with incorrect values.", vis = pub)]
-    pub async fn get_document(&self, #[tool(param)] params: GetDocumentParams) -> String {
+    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nSet `includePdf` to true to also render the attached PDF as page images for visual verification. When comparing a non-EUR PDF, multiply the EUR amounts by `currencyChange` to recover the original face values.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The whole point of recreation is that the stored data is WRONG. Reading it will bias your extraction from the PDF with incorrect values.", vis = pub)]
+    pub async fn get_document(
+        &self,
+        #[tool(param)] params: GetDocumentParams,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        self.get_document_impl(&params).await
+    }
+
+    async fn get_document_impl(
+        &self,
+        params: &GetDocumentParams,
+    ) -> Result<CallToolResult, rmcp::Error> {
+        // Fetch document data and attachments in parallel; optionally fetch PDF too
         let doc_future = self
             .client
             .get_document(&params.doc_type, &params.document_id);
         let att_future = self
             .client
             .list_document_attachments(&params.doc_type, &params.document_id);
-        let (doc_result, att_result) = tokio::join!(doc_future, att_future);
 
+        let (doc_result, pdf_result) = if params.include_pdf {
+            let pdf_future = self
+                .client
+                .get_document_pdf(&params.doc_type, &params.document_id);
+            let (doc_r, att_r, pdf_r) =
+                tokio::join!(doc_future, att_future, pdf_future);
+            let doc = match doc_r {
+                Ok(doc) => doc,
+                Err(e) => {
+                    return Ok(CallToolResult::success(vec![Content::text(
+                        serde_json::json!({ "error": e.to_string() }).to_string(),
+                    )]));
+                }
+            };
+            let mut doc_json = Self::build_document_json(&doc, &att_r);
+            let mut content = vec![Content::text(doc_json.to_string())];
+
+            // Render PDF pages
+            match pdf_r {
+                Ok(pdf_bytes) => match crate::pdf::render_pdf_to_png(&pdf_bytes, 300) {
+                    Ok(pages) => {
+                        doc_json["pdfPages"] = serde_json::json!(pages.len());
+                        content[0] = Content::text(doc_json.to_string());
+                        for page_png in pages {
+                            let base64_png =
+                                base64::engine::general_purpose::STANDARD.encode(page_png);
+                            content.push(Content::image(base64_png, "image/png"));
+                        }
+                    }
+                    Err(e) => {
+                        content.push(Content::text(format!(
+                            "WARNING: PDF rendering failed: {}",
+                            e
+                        )));
+                    }
+                },
+                Err(e) => {
+                    content.push(Content::text(format!(
+                        "WARNING: Could not retrieve document PDF: {}",
+                        e
+                    )));
+                }
+            }
+
+            return Ok(CallToolResult::success(content));
+        } else {
+            let (doc_r, att_r) = tokio::join!(doc_future, att_future);
+            (doc_r, att_r)
+        };
+
+        // include_pdf = false path: text-only response
         match doc_result {
             Ok(doc) => {
-                let mut warnings = Vec::<String>::new();
-
-                let total_is_zero_or_missing = match doc.total.as_deref() {
-                    None => true,
-                    Some("0") => true,
-                    Some(t) => t
-                        .parse::<rust_decimal::Decimal>()
-                        .ok()
-                        .is_some_and(|d| d.is_zero()),
-                };
-
-                if doc.items.is_empty() && total_is_zero_or_missing {
-                    warnings.push(
-                        "WARNING: Document appears to be an empty shell — items and total \
-                         are missing. This usually means the document was created with \
-                         invalid data (e.g., comma decimals like '30,57' instead of '30.57'). \
-                         Use update_document to fix, or delete and re-create."
-                            .to_string(),
-                    );
-                }
-
-                if let Some(cw) = currency_warning(&doc) {
-                    warnings.push(cw);
-                }
-
-                let mut result = serde_json::json!({ "document": doc });
-                format_document_dates(&mut result["document"]);
-                if !warnings.is_empty() {
-                    result["warnings"] = serde_json::json!(warnings);
-                }
-                if let Ok(filenames) = att_result
-                    && !filenames.is_empty()
-                {
-                    result["attachments"] = serde_json::json!(filenames);
-                }
-                result.to_string()
+                let result = Self::build_document_json(&doc, &pdf_result);
+                Ok(CallToolResult::success(vec![Content::text(
+                    result.to_string(),
+                )]))
             }
-            Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
+            Err(e) => Ok(CallToolResult::success(vec![Content::text(
+                serde_json::json!({ "error": e.to_string() }).to_string(),
+            )])),
         }
+    }
+
+    /// Build the JSON response for a document, including warnings and attachments.
+    fn build_document_json(
+        doc: &crate::holded::types::Document,
+        att_result: &Result<Vec<String>, crate::holded::error::HoldedError>,
+    ) -> serde_json::Value {
+        let mut warnings = Vec::<String>::new();
+
+        let total_is_zero_or_missing = match doc.total.as_deref() {
+            None => true,
+            Some("0") => true,
+            Some(t) => t
+                .parse::<rust_decimal::Decimal>()
+                .ok()
+                .is_some_and(|d| d.is_zero()),
+        };
+
+        if doc.items.is_empty() && total_is_zero_or_missing {
+            warnings.push(
+                "WARNING: Document appears to be an empty shell — items and total \
+                 are missing. This usually means the document was created with \
+                 invalid data (e.g., comma decimals like '30,57' instead of '30.57'). \
+                 Use update_document to fix, or delete and re-create."
+                    .to_string(),
+            );
+        }
+
+        if let Some(cw) = currency_warning(doc) {
+            warnings.push(cw);
+        }
+
+        let mut result = serde_json::json!({ "document": doc });
+        format_document_dates(&mut result["document"]);
+        if !warnings.is_empty() {
+            result["warnings"] = serde_json::json!(warnings);
+        }
+        if let Ok(filenames) = att_result
+            && !filenames.is_empty()
+        {
+            result["attachments"] = serde_json::json!(filenames);
+        }
+        result
     }
 
     #[tool(name = "send_document", description = "Send a document via email", vis = pub)]
@@ -1594,99 +1678,40 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(
-        name = "review_document",
-        description = "Review an uploaded document: renders the attached PDF as PNG images and returns the stored invoice data side by side, so you can visually verify the document was imported correctly.\n\nIMPORTANT — currency and pricing: All prices, subtotal and total in the response are always stored in EUR regardless of the invoice's original currency. The `currency` field holds the original invoice currency (e.g. \"USD\") and `currencyChange` holds the exchange rate used to convert to EUR. For EUR invoices currencyChange is 1. When comparing against a non-EUR PDF, multiply the EUR amounts by currencyChange to recover the original face values.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The stored data is WRONG — that is why it is being recreated. Use begin_recreate instead, which returns the PDF images without the incorrect metadata.",
-        vis = pub
-    )]
-    pub async fn review_document(
+    #[tool(name = "render_pdf", description = "Render a local PDF file as page images for visual inspection. Read-only — does not initiate any upload or import workflow. Use this to quickly inspect on-disk PDFs.", vis = pub)]
+    pub async fn render_pdf(
         &self,
-        #[tool(param)] params: ReviewDocumentParams,
+        #[tool(param)] pdf_path: String,
     ) -> Result<CallToolResult, rmcp::Error> {
-        self.review_document_impl(&params).await
-    }
-
-    async fn review_document_impl(
-        &self,
-        params: &ReviewDocumentParams,
-    ) -> Result<CallToolResult, rmcp::Error> {
-        // Fetch document data, PDF, and attachments list in parallel
-        let doc_future = self
-            .client
-            .get_document(&params.doc_type, &params.document_id);
-        let pdf_future = self
-            .client
-            .get_document_pdf(&params.doc_type, &params.document_id);
-        let attachments_future = self
-            .client
-            .list_document_attachments(&params.doc_type, &params.document_id);
-
-        let (doc_result, pdf_result, attachments_result) =
-            tokio::join!(doc_future, pdf_future, attachments_future);
-
-        let doc = doc_result.map_err(|e| {
-            rmcp::Error::invalid_params(format!("Failed to get document: {}", e), None)
+        let pdf_bytes = std::fs::read(&pdf_path).map_err(|e| {
+            rmcp::Error::invalid_params(
+                format!("Failed to read file '{}': {}", pdf_path, e),
+                None,
+            )
         })?;
 
-        // Build warnings
-        let mut warnings = Vec::new();
-        let total_is_zero_or_missing = match doc.total.as_deref() {
-            None => true,
-            Some("0") => true,
-            Some(t) => t
-                .parse::<rust_decimal::Decimal>()
-                .ok()
-                .is_some_and(|d| d.is_zero()),
-        };
-        if doc.items.is_empty() && total_is_zero_or_missing {
-            warnings.push(
-                "WARNING: Document appears to be an empty shell — items and total \
-                 are missing. Use update_document to fix."
-                    .to_string(),
-            );
-        }
-        if let Some(cw) = currency_warning(&doc) {
-            warnings.push(cw);
+        if !pdf_bytes.starts_with(b"%PDF") {
+            return Err(rmcp::Error::invalid_params("File is not a valid PDF", None));
         }
 
-        let mut doc_json = serde_json::json!({ "document": doc });
-        format_document_dates(&mut doc_json["document"]);
-        if !warnings.is_empty() {
-            doc_json["warnings"] = serde_json::json!(warnings);
-        }
-        if let Ok(filenames) = attachments_result
-            && !filenames.is_empty()
-        {
-            doc_json["attachments"] = serde_json::json!(filenames);
-        }
+        let pages = crate::pdf::render_pdf_to_png(&pdf_bytes, 300).map_err(|e| {
+            rmcp::Error::invalid_params(format!("Failed to render PDF: {}", e), None)
+        })?;
 
-        let mut content = vec![Content::text(doc_json.to_string())];
+        let page_count = pages.len();
 
-        // Render PDF pages if available
-        match pdf_result {
-            Ok(pdf_bytes) => match crate::pdf::render_pdf_to_png(&pdf_bytes, 300) {
-                Ok(pages) => {
-                    doc_json["pdfPages"] = serde_json::json!(pages.len());
-                    // Re-emit the text content with page count included
-                    content[0] = Content::text(doc_json.to_string());
-                    for page_png in pages {
-                        let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
-                        content.push(Content::image(base64_png, "image/png"));
-                    }
-                }
-                Err(e) => {
-                    content.push(Content::text(format!(
-                        "WARNING: PDF rendering failed: {}",
-                        e
-                    )));
-                }
-            },
-            Err(e) => {
-                content.push(Content::text(format!(
-                    "WARNING: Could not retrieve document PDF: {}",
-                    e
-                )));
-            }
+        let metadata = serde_json::json!({
+            "pages": page_count,
+            "filename": pdf_path,
+        })
+        .to_string();
+
+        let mut content = Vec::with_capacity(page_count + 1);
+        content.push(Content::text(metadata));
+
+        for page_png in pages {
+            let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
+            content.push(Content::image(base64_png, "image/png"));
         }
 
         Ok(CallToolResult::success(content))
@@ -2588,6 +2613,7 @@ mod tests {
         let _ = HoldedMcp::get_contact_tool_attr();
         let _ = HoldedMcp::create_contact_tool_attr();
         let _ = HoldedMcp::update_contact_tool_attr();
+        let _ = HoldedMcp::delete_contact_tool_attr();
         let _ = HoldedMcp::list_taxes_tool_attr();
         let _ = HoldedMcp::list_expenses_accounts_tool_attr();
         let _ = HoldedMcp::create_expenses_account_tool_attr();
@@ -2597,7 +2623,7 @@ mod tests {
         let _ = HoldedMcp::list_numbering_series_tool_attr();
         let _ = HoldedMcp::list_treasuries_tool_attr();
         let _ = HoldedMcp::pay_document_tool_attr();
-        let _ = HoldedMcp::review_document_tool_attr();
+        let _ = HoldedMcp::render_pdf_tool_attr();
         let _ = HoldedMcp::update_document_tool_attr();
         let _ = HoldedMcp::begin_recreate_tool_attr();
         let _ = HoldedMcp::finish_recreate_tool_attr();

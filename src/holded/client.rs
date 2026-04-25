@@ -444,6 +444,15 @@ impl HoldedClient {
         self.execute(builder).await
     }
 
+    pub async fn delete_contact(
+        &self,
+        contact_id: &str,
+    ) -> Result<DeleteResponse, HoldedError> {
+        let url = format!("{}/contacts/{}", self.invoicing_base, contact_id);
+        let builder = self.inner.delete(&url).header("key", &self.api_key);
+        self.execute(builder).await
+    }
+
     pub async fn list_document_attachments(
         &self,
         doc_type: &str,
