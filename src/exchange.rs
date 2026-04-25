@@ -131,7 +131,9 @@ impl FromStr for Currency {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExchangeError {
-    #[error("CURRENCYLAYER_API_KEY not set. Cannot process non-EUR invoices without exchange rate configuration.")]
+    #[error(
+        "CURRENCYLAYER_API_KEY not set. Cannot process non-EUR invoices without exchange rate configuration."
+    )]
     ApiKeyMissing,
 
     #[error("CurrencyLayer API error (status {status}): {body}")]
@@ -230,9 +232,9 @@ impl ForexCache for FileSystemForexCache {
         let raw_quotes = raw
             .get_mut("quotes")
             .and_then(|q| q.as_object_mut())
-            .ok_or_else(|| ExchangeError::InvalidResponse(
-                "Cache file missing 'quotes' object".to_string(),
-            ))?;
+            .ok_or_else(|| {
+                ExchangeError::InvalidResponse("Cache file missing 'quotes' object".to_string())
+            })?;
         for (currency, &rate) in quotes {
             raw_quotes.insert(currency.quote_key(), serde_json::json!(rate));
         }
@@ -304,11 +306,9 @@ impl ExchangeRateClient {
             merged
         };
 
-        let usd_eur = quotes
-            .get(&Currency::EUR)
-            .ok_or_else(|| ExchangeError::InvalidResponse(
-                "USDEUR quote not found in response".to_string(),
-            ))?;
+        let usd_eur = quotes.get(&Currency::EUR).ok_or_else(|| {
+            ExchangeError::InvalidResponse("USDEUR quote not found in response".to_string())
+        })?;
         let usd_eur = Decimal::try_from(*usd_eur)
             .map_err(|e| ExchangeError::InvalidResponse(format!("Invalid USDEUR rate: {e}")))?;
 
@@ -320,15 +320,14 @@ impl ExchangeRateClient {
         let usd_from = quotes
             .get(&from_currency)
             .ok_or_else(|| ExchangeError::CurrencyNotFound(from_currency.to_string()))?;
-        let usd_from = Decimal::try_from(*usd_from)
-            .map_err(|e| ExchangeError::InvalidResponse(
-                format!("Invalid USD{from_currency} rate: {e}"),
-            ))?;
+        let usd_from = Decimal::try_from(*usd_from).map_err(|e| {
+            ExchangeError::InvalidResponse(format!("Invalid USD{from_currency} rate: {e}"))
+        })?;
 
         if usd_from.is_zero() {
-            return Err(ExchangeError::InvalidResponse(
-                format!("USD{from_currency} rate is zero, cannot compute cross-rate"),
-            ));
+            return Err(ExchangeError::InvalidResponse(format!(
+                "USD{from_currency} rate is zero, cannot compute cross-rate"
+            )));
         }
 
         Ok(usd_eur / usd_from)
@@ -345,9 +344,9 @@ impl ExchangeRateClient {
     ) -> Result<Decimal, ExchangeError> {
         let rate = self.get_rate(date, from_currency).await?;
         if rate.is_zero() {
-            return Err(ExchangeError::InvalidResponse(
-                format!("Rate for {from_currency} is zero, cannot compute currencyChange"),
-            ));
+            return Err(ExchangeError::InvalidResponse(format!(
+                "Rate for {from_currency} is zero, cannot compute currencyChange"
+            )));
         }
         Ok(Decimal::ONE / rate)
     }
@@ -462,12 +461,7 @@ mod tests {
 
     #[test]
     fn currency_round_trips_through_str() {
-        for currency in [
-            Currency::EUR,
-            Currency::USD,
-            Currency::GBP,
-            Currency::CHF,
-        ] {
+        for currency in [Currency::EUR, Currency::USD, Currency::GBP, Currency::CHF] {
             let s = currency.as_str();
             let parsed: Currency = s.parse().unwrap();
             assert_eq!(currency, parsed);
@@ -533,11 +527,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // Write a file in the exact format of existing forex-prices/ cache
         let content = r#"{"success":true,"terms":"https://currencylayer.com/terms","privacy":"https://currencylayer.com/privacy","historical":true,"date":"2024-01-01","timestamp":1704153599,"source":"USD","quotes":{"USDEUR":0.905987}}"#;
-        std::fs::write(
-            dir.path().join("forex-prices-2024-01-01.json"),
-            content,
-        )
-        .unwrap();
+        std::fs::write(dir.path().join("forex-prices-2024-01-01.json"), content).unwrap();
 
         let cache = FileSystemForexCache::new(dir.path().to_path_buf());
         let quotes = cache.get(date("2024-01-01")).await.unwrap().unwrap();
@@ -565,11 +555,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // Pre-populate with EUR only (like existing cache files)
         let content = r#"{"success":true,"terms":"https://currencylayer.com/terms","privacy":"https://currencylayer.com/privacy","historical":true,"date":"2024-01-01","timestamp":1704153599,"source":"USD","quotes":{"USDEUR":0.905987}}"#;
-        std::fs::write(
-            dir.path().join("forex-prices-2024-01-01.json"),
-            content,
-        )
-        .unwrap();
+        std::fs::write(dir.path().join("forex-prices-2024-01-01.json"), content).unwrap();
 
         let cache = FileSystemForexCache::new(dir.path().to_path_buf());
 
@@ -600,7 +586,10 @@ mod tests {
             assert!(quotes.contains_key(&Currency::EUR));
             let eur_rate = quotes[&Currency::EUR];
             // Sanity: USDEUR rate should be between 0.5 and 1.5
-            assert!(eur_rate > 0.5 && eur_rate < 1.5, "USDEUR rate {eur_rate} outside sane range");
+            assert!(
+                eur_rate > 0.5 && eur_rate < 1.5,
+                "USDEUR rate {eur_rate} outside sane range"
+            );
         }
     }
 
@@ -648,10 +637,7 @@ mod tests {
         let d = date("2024-01-15");
 
         let cache = MockCache::with_quotes(d, quotes);
-        let client = ExchangeRateClient::new(
-            "test-key".to_string(),
-            Box::new(cache),
-        );
+        let client = ExchangeRateClient::new("test-key".to_string(), Box::new(cache));
 
         let rate = client.get_rate(d, Currency::USD).await.unwrap();
         // 1 USD = 0.906 EUR
@@ -666,15 +652,11 @@ mod tests {
         let d = date("2024-01-15");
 
         let cache = MockCache::with_quotes(d, quotes);
-        let client = ExchangeRateClient::new(
-            "test-key".to_string(),
-            Box::new(cache),
-        );
+        let client = ExchangeRateClient::new("test-key".to_string(), Box::new(cache));
 
         let rate = client.get_rate(d, Currency::GBP).await.unwrap();
         // 1 GBP = USDEUR / USDGBP = 0.906 / 0.785 ≈ 1.1541
-        let expected = Decimal::from_str("0.906").unwrap()
-            / Decimal::from_str("0.785").unwrap();
+        let expected = Decimal::from_str("0.906").unwrap() / Decimal::from_str("0.785").unwrap();
         assert_eq!(rate, expected);
     }
 
@@ -685,16 +667,10 @@ mod tests {
         let d = date("2024-01-15");
 
         let cache = MockCache::with_quotes(d, quotes);
-        let client = ExchangeRateClient::new(
-            "test-key".to_string(),
-            Box::new(cache),
-        );
+        let client = ExchangeRateClient::new("test-key".to_string(), Box::new(cache));
 
         let rate = client.get_rate(d, Currency::USD).await.unwrap();
-        let change = client
-            .get_currency_change(d, Currency::USD)
-            .await
-            .unwrap();
+        let change = client.get_currency_change(d, Currency::USD).await.unwrap();
 
         // currencyChange = 1 / rate
         assert_eq!(change, Decimal::ONE / rate);
@@ -704,12 +680,12 @@ mod tests {
     async fn get_rate_eur_returns_one() {
         // EUR → EUR rate should always be 1.0
         let cache = MockCache::new();
-        let client = ExchangeRateClient::new(
-            "test-key".to_string(),
-            Box::new(cache),
-        );
+        let client = ExchangeRateClient::new("test-key".to_string(), Box::new(cache));
 
-        let rate = client.get_rate(date("2024-01-15"), Currency::EUR).await.unwrap();
+        let rate = client
+            .get_rate(date("2024-01-15"), Currency::EUR)
+            .await
+            .unwrap();
         assert_eq!(rate, Decimal::ONE);
     }
 }

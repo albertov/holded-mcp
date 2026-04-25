@@ -35,9 +35,7 @@ pub fn build_runtime(api_key: String) -> server::HoldedMcp {
             exchange::ExchangeRateClient::new(key, Box::new(cache))
         });
     if exchange_client.is_none() {
-        tracing::warn!(
-            "CURRENCYLAYER_API_KEY not set — non-EUR invoice creation will be rejected"
-        );
+        tracing::warn!("CURRENCYLAYER_API_KEY not set — non-EUR invoice creation will be rejected");
     }
 
     let client = holded::client::HoldedClient::new(api_key);
@@ -49,10 +47,7 @@ pub enum ToolOutput {
     /// Pure text/JSON output (most tools).
     Text(String),
     /// Text metadata + raw PNG page images (image-bearing tools).
-    TextWithImages {
-        text: String,
-        images: Vec<Vec<u8>>,
-    },
+    TextWithImages { text: String, images: Vec<Vec<u8>> },
 }
 
 // -- Prompt Resolution (shared by MCP and CLI) --
@@ -125,8 +120,8 @@ pub fn resolve_prompt(
     arguments: &std::collections::HashMap<String, String>,
 ) -> Result<PromptOutput, String> {
     use server::{
-        PROCESS_INVOICE_PROMPT, INVOICE_LOOP_PROMPT, REVIEW_LOOP_PROMPT,
-        STEP4_INTERACTIVE, STEP4_NON_INTERACTIVE, STEP5_INTERACTIVE,
+        INVOICE_LOOP_PROMPT, PROCESS_INVOICE_PROMPT, REVIEW_LOOP_PROMPT, STEP4_INTERACTIVE,
+        STEP4_NON_INTERACTIVE, STEP5_INTERACTIVE,
     };
 
     let normalized = name.replace('-', "_");
@@ -138,25 +133,34 @@ pub fn resolve_prompt(
             text: PROCESS_INVOICE_PROMPT.to_string(),
         }),
         "invoice_loop" => {
-            let invoice_dir = arguments.get("invoice_dir").ok_or_else(|| {
-                "missing required argument: invoice_dir".to_string()
-            })?;
+            let invoice_dir = arguments
+                .get("invoice_dir")
+                .ok_or_else(|| "missing required argument: invoice_dir".to_string())?;
             let prompt_text = INVOICE_LOOP_PROMPT.replace("${INVOICE_DIR}", invoice_dir);
             Ok(PromptOutput {
-                description: "Process invoices from a directory one at a time: import, hide, compress".to_string(),
+                description:
+                    "Process invoices from a directory one at a time: import, hide, compress"
+                        .to_string(),
                 text: prompt_text,
             })
         }
         "review_loop" => {
-            let date_from = arguments.get("date_from").ok_or_else(|| {
-                "missing required argument: date_from".to_string()
-            })?;
-            let date_to = arguments.get("date_to").ok_or_else(|| {
-                "missing required argument: date_to".to_string()
-            })?;
+            let date_from = arguments
+                .get("date_from")
+                .ok_or_else(|| "missing required argument: date_from".to_string())?;
+            let date_to = arguments
+                .get("date_to")
+                .ok_or_else(|| "missing required argument: date_to".to_string())?;
             let output_file = arguments.get("output_file");
 
-            let (interactive_label, mode_instructions, step4_block, step5_block, checklist_item, report_file) = if let Some(file) = output_file {
+            let (
+                interactive_label,
+                mode_instructions,
+                step4_block,
+                step5_block,
+                checklist_item,
+                report_file,
+            ) = if let Some(file) = output_file {
                 (
                     "Non-interactive",
                     "**NEVER stop, pause, or ask for confirmation.** Process every invoice in the date range \
@@ -207,9 +211,7 @@ impl ToolOutput {
         use rmcp::model::{CallToolResult, Content};
 
         match self {
-            ToolOutput::Text(text) => {
-                CallToolResult::success(vec![Content::text(text)])
-            }
+            ToolOutput::Text(text) => CallToolResult::success(vec![Content::text(text)]),
             ToolOutput::TextWithImages { text, images } => {
                 let mut content = Vec::with_capacity(images.len() + 1);
                 content.push(Content::text(text));

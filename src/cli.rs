@@ -130,13 +130,10 @@ impl std::fmt::Display for CliError {
 ///
 /// For types with all-optional/defaulted fields, `{}` will use serde defaults.
 /// For types with required fields, omitting `--params` will produce a clear error.
-pub fn deserialize_params<T: DeserializeOwned>(
-    params: Option<String>,
-) -> Result<T, CliError> {
+pub fn deserialize_params<T: DeserializeOwned>(params: Option<String>) -> Result<T, CliError> {
     let json = params.as_deref().unwrap_or("{}");
-    serde_json::from_str(json).map_err(|e| {
-        CliError::Startup(format!("Invalid --params JSON: {}", e))
-    })
+    serde_json::from_str(json)
+        .map_err(|e| CliError::Startup(format!("Invalid --params JSON: {}", e)))
 }
 
 /// Wrapper for params types that need special handling (bare string wrapping).
@@ -190,8 +187,7 @@ pub fn create_session_dir(
     document_id: Option<&str>,
 ) -> Result<std::path::PathBuf, String> {
     let dir = std::path::PathBuf::from(SESSIONS_DIR).join(uuid.to_string());
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Failed to create session dir: {}", e))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create session dir: {}", e))?;
 
     // Write meta.json
     let now = std::time::SystemTime::now()
@@ -439,10 +435,7 @@ fn schema_type_label(
 ) -> (String, Option<String>) {
     // Direct $ref
     if let Some(r) = schema.get("$ref").and_then(|v| v.as_str()) {
-        let name = r
-            .strip_prefix("#/definitions/")
-            .unwrap_or(r)
-            .to_string();
+        let name = r.strip_prefix("#/definitions/").unwrap_or(r).to_string();
         return (name.clone(), Some(name));
     }
 
@@ -522,7 +515,10 @@ mod tests {
     fn params_help_shows_nested_definitions() {
         let help = params_help::<composite::FinishInvoiceParams>();
         assert!(help.contains("LineItem"), "should reference LineItem");
-        assert!(help.contains("LineItem:"), "should show LineItem definition");
+        assert!(
+            help.contains("LineItem:"),
+            "should show LineItem definition"
+        );
         assert!(help.contains("unitPrice"), "LineItem should show unitPrice");
     }
 

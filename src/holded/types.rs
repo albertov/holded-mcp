@@ -663,11 +663,7 @@ pub struct DocumentItem {
         deserialize_with = "option_string_or_number"
     )]
     pub discount_percent: Option<String>,
-    #[serde(
-        rename = "tax",
-        default,
-        deserialize_with = "option_string_or_number"
-    )]
+    #[serde(rename = "tax", default, deserialize_with = "option_string_or_number")]
     pub tax_amount: Option<String>,
 }
 
@@ -1128,7 +1124,10 @@ mod tests {
 
         let notes = c.notes.unwrap();
         assert_eq!(notes.len(), 1);
-        assert_eq!(notes[0].note_id.as_deref(), Some("5aba2365c5d43800316b2a53"));
+        assert_eq!(
+            notes[0].note_id.as_deref(),
+            Some("5aba2365c5d43800316b2a53")
+        );
 
         let persons = c.contact_persons.unwrap();
         assert_eq!(persons.len(), 1);
@@ -1137,7 +1136,10 @@ mod tests {
 
         let shipping = c.shipping_addresses.unwrap();
         assert_eq!(shipping.len(), 1);
-        assert_eq!(shipping[0].shipping_id.as_deref(), Some("5aba4147c5d43800342fc4a3"));
+        assert_eq!(
+            shipping[0].shipping_id.as_deref(),
+            Some("5aba4147c5d43800342fc4a3")
+        );
         assert_eq!(shipping[0].postal_code.as_deref(), Some("899"));
 
         let custom = c.custom_fields.unwrap();
@@ -1217,7 +1219,12 @@ mod tests {
         assert_eq!(json["defaults"]["expensesAccountName"], "Gastos");
         assert_eq!(json["defaults"]["salesTaxes"], serde_json::json!(["tax1"]));
         // Fields not in create schema should be absent
-        assert!(json.get("billAddress").unwrap().get("countryCode").is_none());
+        assert!(
+            json.get("billAddress")
+                .unwrap()
+                .get("countryCode")
+                .is_none()
+        );
         assert!(json.get("billAddress").unwrap().get("info").is_none());
     }
 
@@ -1433,8 +1440,7 @@ mod tests {
             "account": "ea1",
             "discount": 10
         }"#;
-        let item: DocumentItem =
-            serde_json::from_str(json).expect("should match real API shape");
+        let item: DocumentItem = serde_json::from_str(json).expect("should match real API shape");
         assert_eq!(item.name, "Consultoría");
         assert_eq!(item.unit_price, "100.5");
         assert_eq!(item.qty, "2");

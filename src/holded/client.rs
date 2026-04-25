@@ -125,7 +125,10 @@ impl HoldedClient {
 
     // -- Contacts --
 
-    pub async fn list_contacts(&self, page: Option<u32>) -> Result<Vec<ContactResponse>, HoldedError> {
+    pub async fn list_contacts(
+        &self,
+        page: Option<u32>,
+    ) -> Result<Vec<ContactResponse>, HoldedError> {
         if let Some(cached) = self.cache.lock().await.get(CacheKind::Contacts) {
             return serde_json::from_value(cached).map_err(HoldedError::from);
         }
@@ -444,10 +447,7 @@ impl HoldedClient {
         self.execute(builder).await
     }
 
-    pub async fn delete_contact(
-        &self,
-        contact_id: &str,
-    ) -> Result<DeleteResponse, HoldedError> {
+    pub async fn delete_contact(&self, contact_id: &str) -> Result<DeleteResponse, HoldedError> {
         let url = format!("{}/contacts/{}", self.invoicing_base, contact_id);
         let builder = self.inner.delete(&url).header("key", &self.api_key);
         self.execute(builder).await
