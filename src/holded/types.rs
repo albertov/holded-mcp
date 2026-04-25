@@ -101,80 +101,174 @@ where
     deserializer.deserialize_any(OptionStringOrNumberVisitor)
 }
 
-// -- Contact --
+// ============================================================
+// Contact Response (GET /contacts, GET /contacts/{id})
+// Schema: api-docs/list-contacts-1.md, api-docs/get-contact-1.md
+// ============================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Contact {
+pub struct ContactResponse {
     #[serde(default)]
     pub id: Option<String>,
+    #[serde(default)]
+    pub custom_id: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(rename = "code", default)]
     pub nif: Option<String>,
-    #[serde(rename = "billAddress", default)]
-    pub bill_address: Option<Address>,
-    #[serde(rename = "taxOperation", default)]
-    pub tax_operation: Option<String>,
+    #[serde(default)]
+    pub trade_name: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub mobile: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
     #[serde(default, deserialize_with = "option_string_or_number")]
     pub r#type: Option<String>,
     #[serde(default)]
-    pub defaults: Option<ContactDefaults>,
+    pub iban: Option<String>,
+    #[serde(default)]
+    pub swift: Option<String>,
+    #[serde(default)]
+    pub client_record: Option<i64>,
+    #[serde(default)]
+    pub supplier_record: Option<i64>,
+    #[serde(rename = "billAddress", default)]
+    pub bill_address: Option<BillAddressResponse>,
+    #[serde(default)]
+    pub defaults: Option<ContactResponseDefaults>,
+    #[serde(default)]
+    pub social_networks: Option<SocialNetworks>,
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    #[serde(default)]
+    pub notes: Option<Vec<ContactNote>>,
+    #[serde(default)]
+    pub contact_persons: Option<Vec<ContactPerson>>,
+    #[serde(default)]
+    pub shipping_addresses: Option<Vec<ShippingAddressResponse>>,
+    #[serde(default)]
+    pub custom_fields: Option<Vec<CustomField>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Address {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+pub struct BillAddressResponse {
+    #[serde(default)]
     pub address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub city: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
+    #[serde(default, deserialize_with = "option_string_or_number")]
     pub postal_code: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub province: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub country: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub country_code: Option<String>,
+    #[serde(default)]
+    pub info: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
+/// Response defaults shape — different field names from create/update.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct ContactDefaults {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expenses_account_record: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
-    pub expenses_account_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sales_account_record: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
-    pub sales_account_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+pub struct ContactResponseDefaults {
+    #[serde(default)]
+    pub sales_channel: Option<i64>,
+    #[serde(default)]
+    pub expenses_account: Option<i64>,
+    #[serde(default)]
     pub due_days: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sales_tax: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub purchases_tax: Option<i64>,
-    /// "Yes" or "No"
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
-    pub accumulate_in_form347: Option<String>,
-    /// Valid payment method ID
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
-    pub payment_method: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
+    pub payment_method: Option<i64>,
+    #[serde(default)]
     pub discount: Option<i64>,
-    /// Currency ISO code in lowercase (e.g. eur, usd)
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
-    pub currency: Option<String>,
-    /// Language code: es, en, fr, de, it, ca, eu
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "option_string_or_number")]
+    #[serde(default, deserialize_with = "option_string_or_number")]
     pub language: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub show_trade_name_on_docs: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub show_country_on_docs: Option<bool>,
+    #[serde(default, deserialize_with = "option_string_or_number")]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub tax: Option<String>,
+    #[serde(default)]
+    pub retention: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShippingAddressResponse {
+    #[serde(default)]
+    pub shipping_id: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub city: Option<String>,
+    #[serde(default, deserialize_with = "option_string_or_number")]
+    pub postal_code: Option<String>,
+    #[serde(default)]
+    pub province: Option<String>,
+    #[serde(default)]
+    pub country: Option<String>,
+    #[serde(default)]
+    pub country_code: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub private_notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactNote {
+    #[serde(default)]
+    pub note_id: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<i64>,
+    #[serde(default)]
+    pub user_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContactPerson {
+    #[serde(default)]
+    pub person_id: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub job: Option<String>,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub send_documents_by_default: Option<bool>,
+    #[serde(default)]
+    pub linkedin: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomField {
+    #[serde(default)]
+    pub field: Option<String>,
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
+// ============================================================
+// New Contact (POST /contacts)
+// Schema: api-docs/create-contact-1.md
+// ============================================================
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -182,34 +276,144 @@ pub struct NewContact {
     pub r#type: String,
     pub code: String,
     pub name: String,
+    #[serde(rename = "CustomId", skip_serializing_if = "Option::is_none")]
+    pub custom_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub bill_address: Option<Address>,
+    pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mobile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub isperson: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iban: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swift: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sepa_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
     #[serde(rename = "taxOperation", skip_serializing_if = "Option::is_none")]
     pub tax_operation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub defaults: Option<ContactDefaults>,
+    pub sepa_date: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_record: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier_record: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bill_address: Option<BillAddressCreate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub numbering_series: Option<ContactNumberingSeries>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shipping_addresses: Option<Vec<ShippingAddressCreate>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub defaults: Option<NewContactDefaults>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub social_networks: Option<SocialNetworks>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    /// Single note string (not array — response uses array of NoteObj).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_persons: Option<Vec<NewContactPerson>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
+#[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct ShippingAddress {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+pub struct BillAddressCreate {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub city: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub postal_code: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub province: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub country: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notes: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NewContactDefaults {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expenses_account_record: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expenses_account_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sales_account_record: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sales_account_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_days: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sales_tax: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sales_taxes: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purchases_tax: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purchases_taxes: Option<Vec<String>>,
+    /// "Yes" or "No"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accumulate_in_form347: Option<String>,
+    /// Valid payment method ID
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payment_method: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discount: Option<i64>,
+    /// Currency ISO code in lowercase (e.g. eur, usd)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// Language code: es, en, fr, de, it, ca, eu
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_trade_name_on_docs: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_country_on_docs: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShippingAddressCreate {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub postal_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub province: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    /// Singular "note" (not "notes").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// Singular "privateNote" (not "privateNotes").
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub private_note: Option<String>,
 }
+
+/// Contact person for CREATE — minimal fields (response has more).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewContactPerson {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+// ============================================================
+// Shared (CREATE / UPDATE)
+// ============================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -234,6 +438,11 @@ pub struct ContactNumberingSeries {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waybill: Option<String>,
 }
+
+// ============================================================
+// Update Contact (PUT /contacts/{contactId})
+// Schema: api-docs/update-contact-1.md
+// ============================================================
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -271,15 +480,92 @@ pub struct UpdateContact {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tax_operation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub bill_address: Option<Address>,
+    pub bill_address: Option<BillAddressUpdate>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shipping_addresses: Option<Vec<ShippingAddress>>,
+    pub shipping_addresses: Option<Vec<ShippingAddressUpdate>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub defaults: Option<ContactDefaults>,
+    pub defaults: Option<UpdateContactDefaults>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub social_networks: Option<SocialNetworks>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub numbering_series: Option<ContactNumberingSeries>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BillAddressUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postal_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub province: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateContactDefaults {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expenses_account_record: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expenses_account_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sales_account_record: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sales_account_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_days: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sales_tax: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchases_tax: Option<i64>,
+    /// "Yes" or "No"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accumulate_in_form347: Option<String>,
+    /// Valid payment method ID
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_method: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount: Option<i64>,
+    /// Currency ISO code in lowercase (e.g. eur, usd)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
+    /// Language code: es, en, fr, de, it, ca, eu
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_trade_name_on_docs: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_country_on_docs: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ShippingAddressUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub postal_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub province: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
+    /// Plural "notes" (create uses singular "note").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    /// Singular "privateNote".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_note: Option<String>,
 }
 
 // -- Tax --
@@ -686,20 +972,20 @@ mod tests {
         assert_eq!(resp.invoice_num.as_deref(), Some("P-001"));
     }
 
-    /// Contact entity uses "id" (GET/list responses).
+    /// ContactResponse: minimal GET/list response.
     #[test]
-    fn contact_deserializes_get_response() {
+    fn contact_response_deserializes_minimal() {
         let json = r#"{"id": "xyz789", "name": "Test", "code": "NIF123"}"#;
-        let contact: Contact = serde_json::from_str(json).expect("should deserialize get response");
+        let contact: ContactResponse =
+            serde_json::from_str(json).expect("should deserialize get response");
         assert_eq!(contact.id.as_deref(), Some("xyz789"));
         assert_eq!(contact.name.as_deref(), Some("Test"));
         assert_eq!(contact.nif.as_deref(), Some("NIF123"));
     }
 
-    /// Bug: Holded API returns integer 0 for string fields like type,
-    /// paymentMethod, and postalCode. Deserialization must not crash.
+    /// ContactResponse: Holded API returns integer 0 for string fields.
     #[test]
-    fn contact_deserializes_integer_string_fields() {
+    fn contact_response_handles_integer_string_fields() {
         let json = r#"{
             "id": "abc123",
             "name": "Bright!Tax",
@@ -714,22 +1000,267 @@ mod tests {
             },
             "defaults": {
                 "paymentMethod": 0,
-                "expensesAccountName": 0,
+                "dueDays": 30,
                 "currency": 0,
-                "language": 0,
-                "accumulateInForm347": 0,
-                "dueDays": 30
+                "language": 0
             }
         }"#;
-        let contact: Contact =
+        let contact: ContactResponse =
             serde_json::from_str(json).expect("integer string fields should not crash");
         assert_eq!(contact.r#type.as_deref(), Some("0"));
         let addr = contact.bill_address.unwrap();
         assert_eq!(addr.postal_code.as_deref(), Some("10001"));
         let defaults = contact.defaults.unwrap();
-        assert_eq!(defaults.payment_method.as_deref(), Some("0"));
-        assert_eq!(defaults.expenses_account_name.as_deref(), Some("0"));
+        assert_eq!(defaults.payment_method, Some(0));
         assert_eq!(defaults.due_days, Some(30));
+        assert_eq!(defaults.currency.as_deref(), Some("0"));
+        assert_eq!(defaults.language.as_deref(), Some("0"));
+    }
+
+    /// ContactResponse: full API example from list-contacts-1.md docs.
+    #[test]
+    fn contact_response_deserializes_full_api_example() {
+        let json = r#"{
+            "id": "5aaa43d35b7064002613c048",
+            "customId": "myReferenceId",
+            "name": "Custom Tech Inc.",
+            "code": "B3737387",
+            "tradeName": "Mapple",
+            "email": "email@mapple.com",
+            "mobile": "63738383",
+            "phone": "3949494",
+            "type": "client",
+            "iban": "ES436677378638786",
+            "swift": "",
+            "clientRecord": 0,
+            "supplierRecord": 0,
+            "billAddress": {
+                "address": "Carrer del Mar",
+                "city": "Barcelona",
+                "postalCode": 8767,
+                "province": "Barcelona",
+                "country": "Spain",
+                "countryCode": "ES",
+                "info": "Random info"
+            },
+            "defaults": {
+                "salesChannel": 0,
+                "expensesAccount": 0,
+                "dueDays": 3,
+                "paymentMethod": 0,
+                "discount": 45,
+                "language": "fr",
+                "currency": "eur",
+                "tax": "default",
+                "retention": "default"
+            },
+            "socialNetworks": {
+                "website": "www.mapple.com"
+            },
+            "tags": ["tag", "otherTag"],
+            "notes": [
+                {
+                    "noteId": "5aba2365c5d43800316b2a53",
+                    "name": "My first note",
+                    "description": "An important note",
+                    "color": "primary",
+                    "updatedAt": 1522148197,
+                    "userId": "5a05cc5a60cea100094baf22"
+                }
+            ],
+            "contactPersons": [
+                {
+                    "personId": "5aba40fdc5d43800316b2a55",
+                    "name": "Pep",
+                    "job": "Ito",
+                    "phone": "966",
+                    "email": "noway@frog.com",
+                    "sendDocumentsByDefault": true,
+                    "linkedin": "no link"
+                }
+            ],
+            "shippingAddresses": [
+                {
+                    "shippingId": "5aba4147c5d43800342fc4a3",
+                    "name": "Mapple shipping address",
+                    "address": "c/Lafranch",
+                    "city": "Vilafranca del Monport",
+                    "postalCode": 899,
+                    "province": "Barcelona",
+                    "country": "Spain",
+                    "countryCode": "ES",
+                    "notes": "A public note",
+                    "privateNotes": "This is a private note"
+                }
+            ],
+            "customFields": [
+                {"field": "FieldOne", "value": "valueOne"}
+            ]
+        }"#;
+        let c: ContactResponse =
+            serde_json::from_str(json).expect("full API example should deserialize");
+        assert_eq!(c.id.as_deref(), Some("5aaa43d35b7064002613c048"));
+        assert_eq!(c.custom_id.as_deref(), Some("myReferenceId"));
+        assert_eq!(c.name.as_deref(), Some("Custom Tech Inc."));
+        assert_eq!(c.nif.as_deref(), Some("B3737387"));
+        assert_eq!(c.trade_name.as_deref(), Some("Mapple"));
+        assert_eq!(c.r#type.as_deref(), Some("client"));
+        assert_eq!(c.client_record, Some(0));
+        assert_eq!(c.supplier_record, Some(0));
+
+        let addr = c.bill_address.unwrap();
+        assert_eq!(addr.postal_code.as_deref(), Some("8767"));
+        assert_eq!(addr.country_code.as_deref(), Some("ES"));
+        assert_eq!(addr.info.as_deref(), Some("Random info"));
+
+        let d = c.defaults.unwrap();
+        assert_eq!(d.sales_channel, Some(0));
+        assert_eq!(d.expenses_account, Some(0));
+        assert_eq!(d.due_days, Some(3));
+        assert_eq!(d.payment_method, Some(0));
+        assert_eq!(d.discount, Some(45));
+        assert_eq!(d.language.as_deref(), Some("fr"));
+        assert_eq!(d.currency.as_deref(), Some("eur"));
+        assert_eq!(d.tax.as_deref(), Some("default"));
+        assert_eq!(d.retention.as_deref(), Some("default"));
+
+        let notes = c.notes.unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].note_id.as_deref(), Some("5aba2365c5d43800316b2a53"));
+
+        let persons = c.contact_persons.unwrap();
+        assert_eq!(persons.len(), 1);
+        assert_eq!(persons[0].name.as_deref(), Some("Pep"));
+        assert_eq!(persons[0].send_documents_by_default, Some(true));
+
+        let shipping = c.shipping_addresses.unwrap();
+        assert_eq!(shipping.len(), 1);
+        assert_eq!(shipping[0].shipping_id.as_deref(), Some("5aba4147c5d43800342fc4a3"));
+        assert_eq!(shipping[0].postal_code.as_deref(), Some("899"));
+
+        let custom = c.custom_fields.unwrap();
+        assert_eq!(custom.len(), 1);
+        assert_eq!(custom[0].field.as_deref(), Some("FieldOne"));
+    }
+
+    /// ContactResponse: unknown fields in defaults are silently skipped.
+    /// This is the original bug — salesTax/salesTaxes from the create schema
+    /// appearing in responses no longer crashes because ContactResponseDefaults
+    /// doesn't have those fields.
+    #[test]
+    fn contact_response_ignores_unknown_defaults_fields() {
+        let json = r#"{
+            "id": "bug-contact",
+            "defaults": {
+                "salesChannel": 0,
+                "dueDays": 30,
+                "salesTax": 0,
+                "salesTaxes": ["tax1", "tax2"],
+                "purchasesTax": 0,
+                "purchasesTaxes": ["tax3"]
+            }
+        }"#;
+        let c: ContactResponse =
+            serde_json::from_str(json).expect("unknown defaults fields should be skipped");
+        let d = c.defaults.unwrap();
+        assert_eq!(d.sales_channel, Some(0));
+        assert_eq!(d.due_days, Some(30));
+        // salesTax, salesTaxes, purchasesTax, purchasesTaxes are silently ignored
+    }
+
+    /// NewContact serializes to the create-contact schema.
+    #[test]
+    fn new_contact_serializes_create_schema() {
+        let contact = NewContact {
+            r#type: "supplier".to_string(),
+            code: "B12345".to_string(),
+            name: "Test Corp".to_string(),
+            custom_id: None,
+            email: None,
+            mobile: None,
+            phone: None,
+            isperson: None,
+            iban: None,
+            swift: None,
+            sepa_ref: None,
+            group_id: None,
+            tax_operation: Some("general".to_string()),
+            sepa_date: None,
+            client_record: None,
+            supplier_record: None,
+            bill_address: Some(BillAddressCreate {
+                address: Some("Calle Mayor 1".to_string()),
+                city: Some("Madrid".to_string()),
+                postal_code: Some("28001".to_string()),
+                province: None,
+                country: Some("Spain".to_string()),
+            }),
+            numbering_series: None,
+            shipping_addresses: None,
+            defaults: Some(NewContactDefaults {
+                expenses_account_name: Some("Gastos".to_string()),
+                sales_taxes: Some(vec!["tax1".to_string()]),
+                ..Default::default()
+            }),
+            social_networks: None,
+            tags: None,
+            note: None,
+            contact_persons: None,
+        };
+        let json: serde_json::Value = serde_json::to_value(&contact).unwrap();
+        assert_eq!(json["type"], "supplier");
+        assert_eq!(json["code"], "B12345");
+        assert_eq!(json["taxOperation"], "general");
+        assert_eq!(json["billAddress"]["postalCode"], "28001");
+        assert_eq!(json["defaults"]["expensesAccountName"], "Gastos");
+        assert_eq!(json["defaults"]["salesTaxes"], serde_json::json!(["tax1"]));
+        // Fields not in create schema should be absent
+        assert!(json.get("billAddress").unwrap().get("countryCode").is_none());
+        assert!(json.get("billAddress").unwrap().get("info").is_none());
+    }
+
+    /// UpdateContact serializes to the update-contact schema.
+    #[test]
+    fn update_contact_serializes_update_schema() {
+        let update = UpdateContact {
+            name: Some("Updated Corp".to_string()),
+            code: None,
+            trade_name: None,
+            email: None,
+            mobile: None,
+            phone: None,
+            contact_type: None,
+            isperson: None,
+            iban: None,
+            swift: None,
+            sepa_ref: None,
+            sepa_date: None,
+            client_record: None,
+            supplier_record: None,
+            group_id: None,
+            tax_operation: None,
+            bill_address: Some(BillAddressUpdate {
+                address: Some("New Street 5".to_string()),
+                country_code: Some("ES".to_string()),
+                ..Default::default()
+            }),
+            shipping_addresses: None,
+            defaults: Some(UpdateContactDefaults {
+                due_days: Some(30),
+                ..Default::default()
+            }),
+            social_networks: None,
+            numbering_series: None,
+        };
+        let json: serde_json::Value = serde_json::to_value(&update).unwrap();
+        assert_eq!(json["name"], "Updated Corp");
+        assert_eq!(json["billAddress"]["address"], "New Street 5");
+        assert_eq!(json["billAddress"]["countryCode"], "ES");
+        assert_eq!(json["defaults"]["dueDays"], 30);
+        // None fields should be absent (skip_serializing_if)
+        assert!(json.get("code").is_none());
+        // Update schema has no salesTaxes/purchasesTaxes
+        assert!(json.get("defaults").unwrap().get("salesTaxes").is_none());
     }
 
     /// Document entity uses "id", "docNumber", "contact", "products".

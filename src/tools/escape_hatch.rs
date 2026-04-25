@@ -61,7 +61,8 @@ pub struct CreateContactParams {
 // -- Update Contact --
 
 use crate::holded::types::{
-    Address, ContactDefaults, ContactNumberingSeries, ShippingAddress, SocialNetworks,
+    BillAddressUpdate, ContactNumberingSeries, ShippingAddressUpdate, SocialNetworks,
+    UpdateContactDefaults,
 };
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -106,13 +107,13 @@ pub struct UpdateContactParams {
     pub tax_operation: Option<String>,
     /// Billing address. Replaces the entire object — include all fields you want to keep.
     #[serde(default)]
-    pub bill_address: Option<Address>,
+    pub bill_address: Option<BillAddressUpdate>,
     /// Shipping addresses. Replaces the entire array.
     #[serde(default)]
-    pub shipping_addresses: Option<Vec<ShippingAddress>>,
+    pub shipping_addresses: Option<Vec<ShippingAddressUpdate>>,
     /// Contact defaults. Replaces the entire object — include all fields you want to keep.
     #[serde(default)]
-    pub defaults: Option<ContactDefaults>,
+    pub defaults: Option<UpdateContactDefaults>,
     /// Social networks. Replaces the entire object.
     #[serde(default)]
     pub social_networks: Option<SocialNetworks>,

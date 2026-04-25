@@ -125,7 +125,7 @@ impl HoldedClient {
 
     // -- Contacts --
 
-    pub async fn list_contacts(&self, page: Option<u32>) -> Result<Vec<Contact>, HoldedError> {
+    pub async fn list_contacts(&self, page: Option<u32>) -> Result<Vec<ContactResponse>, HoldedError> {
         if let Some(cached) = self.cache.lock().await.get(CacheKind::Contacts) {
             return serde_json::from_value(cached).map_err(HoldedError::from);
         }
@@ -135,7 +135,7 @@ impl HoldedClient {
         if let Some(p) = page {
             builder = builder.query(&[("page", &p.to_string())]);
         }
-        let result: Vec<Contact> = self.execute(builder).await?;
+        let result: Vec<ContactResponse> = self.execute(builder).await?;
 
         if page.is_none() {
             self.cache
@@ -147,7 +147,7 @@ impl HoldedClient {
         Ok(result)
     }
 
-    pub async fn get_contact(&self, contact_id: &str) -> Result<Contact, HoldedError> {
+    pub async fn get_contact(&self, contact_id: &str) -> Result<ContactResponse, HoldedError> {
         let url = format!("{}/contacts/{}", self.invoicing_base, contact_id);
         let builder = self.inner.get(&url).header("key", &self.api_key);
         self.execute(builder).await
@@ -186,7 +186,7 @@ impl HoldedClient {
         Ok(result)
     }
 
-    pub async fn search_contact_by_nif(&self, nif: &str) -> Option<Contact> {
+    pub async fn search_contact_by_nif(&self, nif: &str) -> Option<ContactResponse> {
         let needle = nif.trim().to_uppercase();
         match self.all_contacts().await {
             Ok(contacts) => contacts.into_iter().find(|c| {
@@ -201,7 +201,7 @@ impl HoldedClient {
         }
     }
 
-    pub async fn search_contact_by_name(&self, name: &str) -> Option<Contact> {
+    pub async fn search_contact_by_name(&self, name: &str) -> Option<ContactResponse> {
         let needle = normalize_for_search(name);
         match self.all_contacts().await {
             Ok(contacts) => contacts.into_iter().find(|c| {
@@ -217,7 +217,7 @@ impl HoldedClient {
     }
 
     /// Fetch all contacts by iterating API pages until empty.
-    pub async fn all_contacts(&self) -> Result<Vec<Contact>, HoldedError> {
+    pub async fn all_contacts(&self) -> Result<Vec<ContactResponse>, HoldedError> {
         let mut all = Vec::new();
         let mut page = 1;
         loop {

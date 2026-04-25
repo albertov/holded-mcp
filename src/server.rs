@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use base64::Engine;
 use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::model::{
-    CallToolRequestParam, CallToolResult, Content, GetPromptResult, Implementation,
+    CallToolRequestParam, CallToolResult, GetPromptResult, Implementation,
     InitializeResult, PaginatedRequestParam, ServerCapabilities, ToolsCapability,
 };
 use rmcp::service::RequestContext;
@@ -13,8 +12,8 @@ use rmcp::{RoleServer, ServerHandler, tool};
 use crate::date::IsoDate;
 use crate::holded::client::HoldedClient;
 use crate::holded::types::{
-    Address, ContactDefaults, NewContact, NewDocument, NewDocumentItem, NewExpensesAccount,
-    NewPayment, SendDocument, Tax, UpdateContact,
+    BillAddressCreate, NewContact, NewContactDefaults, NewDocument, NewDocumentItem,
+    NewExpensesAccount, NewPayment, SendDocument, Tax, UpdateContact,
 };
 use crate::tools::composite::{
     DocumentCreationInput, DocumentCreationResult, FinishInvoiceParams, PendingRecreate,
@@ -24,11 +23,11 @@ use crate::tools::escape_hatch::*;
 use crate::tools::utility::{CalculateParams, calculate};
 
 const INSTRUCTIONS: &str = include_str!("../prompts/instructions.md");
-const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
-const INVOICE_LOOP_PROMPT: &str = include_str!("../prompts/invoice-loop.md");
-const REVIEW_LOOP_PROMPT: &str = include_str!("../prompts/review-loop.md");
+pub(crate) const PROCESS_INVOICE_PROMPT: &str = include_str!("../prompts/process-invoice.md");
+pub(crate) const INVOICE_LOOP_PROMPT: &str = include_str!("../prompts/invoice-loop.md");
+pub(crate) const REVIEW_LOOP_PROMPT: &str = include_str!("../prompts/review-loop.md");
 
-const STEP4_INTERACTIVE: &str = r#"Pause and present this report to the user:
+pub(crate) const STEP4_INTERACTIVE: &str = r#"Pause and present this report to the user:
 
 ```
 ## Review: [Invoice Number] — [Supplier Name]
@@ -63,7 +62,7 @@ const STEP4_INTERACTIVE: &str = r#"Pause and present this report to the user:
 
 **Wait for user confirmation before making any changes.**"#;
 
-const STEP4_NON_INTERACTIVE: &str = r#"**MANDATORY: WRITE BEFORE MOVING ON.** You MUST append every discrepancy to the report file (`${REPORT_FILE}`) BEFORE compressing or advancing to the next document. Skipping the write is a critical failure — the entire purpose of this loop is to produce the report file. If you move to the next invoice without writing, the discrepancy is lost forever and the report is incomplete. The sequence is always: find discrepancy → write to file → compress → next document. Never reorder, never skip the write.
+pub(crate) const STEP4_NON_INTERACTIVE: &str = r#"**MANDATORY: WRITE BEFORE MOVING ON.** You MUST append every discrepancy to the report file (`${REPORT_FILE}`) BEFORE compressing or advancing to the next document. Skipping the write is a critical failure — the entire purpose of this loop is to produce the report file. If you move to the next invoice without writing, the discrepancy is lost forever and the report is incomplete. The sequence is always: find discrepancy → write to file → compress → next document. Never reorder, never skip the write.
 
 Do not stop, do not pause, do not ask for confirmation, do not apply fixes. A discrepancy is not an error — it is expected output. Keep going until every document in the date range has been reviewed.
 
@@ -86,7 +85,7 @@ If the file does not exist, create it with a header line: `# Review Report — $
 
 At the end of the loop, report how many documents were reviewed, how many had discrepancies, and the path to the report file."#;
 
-const STEP5_INTERACTIVE: &str = r#"### Step 5: Apply Fixes (if confirmed)
+pub(crate) const STEP5_INTERACTIVE: &str = r#"### Step 5: Apply Fixes (if confirmed)
 
 #### Fixing Invoice Data
 
@@ -308,61 +307,30 @@ impl ServerHandler for HoldedMcp {
         _request: PaginatedRequestParam,
         _context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::ListPromptsResult, rmcp::Error> {
+        let meta = crate::list_prompts_metadata();
+        let prompts = meta
+            .into_iter()
+            .map(|p| rmcp::model::Prompt {
+                name: p.name.into(),
+                description: Some(p.description.into()),
+                arguments: if p.arguments.is_empty() {
+                    None
+                } else {
+                    Some(
+                        p.arguments
+                            .into_iter()
+                            .map(|a| rmcp::model::PromptArgument {
+                                name: a.name.into(),
+                                description: Some(a.description.into()),
+                                required: Some(a.required),
+                            })
+                            .collect(),
+                    )
+                },
+            })
+            .collect();
         Ok(rmcp::model::ListPromptsResult {
-            prompts: vec![
-                rmcp::model::Prompt {
-                    name: "process_invoice".into(),
-                    description: Some(
-                        "Full two-phase workflow for processing invoices from PDF to Holded".into(),
-                    ),
-                    arguments: None,
-                },
-                rmcp::model::Prompt {
-                    name: "invoice_loop".into(),
-                    description: Some(
-                        "Process invoices from a directory one at a time: import into Holded, hide processed file, compress context. Designed for autonomous loop iteration."
-                            .into(),
-                    ),
-                    arguments: Some(vec![rmcp::model::PromptArgument {
-                        name: "invoice_dir".into(),
-                        description: Some(
-                            "Absolute path to the directory containing invoice PDFs".into(),
-                        ),
-                        required: Some(true),
-                    }]),
-                },
-                rmcp::model::Prompt {
-                    name: "review_loop".into(),
-                    description: Some(
-                        "Review purchase invoices for a date range: visually verify each against its PDF, check contact data, report and fix discrepancies. Designed for autonomous loop iteration."
-                            .into(),
-                    ),
-                    arguments: Some(vec![
-                        rmcp::model::PromptArgument {
-                            name: "date_from".into(),
-                            description: Some(
-                                "Start date in ISO format (YYYY-MM-DD)".into(),
-                            ),
-                            required: Some(true),
-                        },
-                        rmcp::model::PromptArgument {
-                            name: "date_to".into(),
-                            description: Some(
-                                "End date in ISO format (YYYY-MM-DD)".into(),
-                            ),
-                            required: Some(true),
-                        },
-                        rmcp::model::PromptArgument {
-                            name: "output_file".into(),
-                            description: Some(
-                                "If provided, run non-interactively: log discrepancies to this file instead of pausing for confirmation"
-                                    .into(),
-                            ),
-                            required: Some(false),
-                        },
-                    ]),
-                },
-            ],
+            prompts,
             next_cursor: None,
         })
     }
@@ -372,121 +340,27 @@ impl ServerHandler for HoldedMcp {
         request: rmcp::model::GetPromptRequestParam,
         _context: RequestContext<RoleServer>,
     ) -> Result<GetPromptResult, rmcp::Error> {
-        match request.name.as_str() {
-            "process_invoice" => Ok(GetPromptResult {
-                description: Some(
-                    "Full two-phase workflow for processing invoices from PDF to Holded".into(),
-                ),
-                messages: vec![rmcp::model::PromptMessage {
-                    role: rmcp::model::PromptMessageRole::User,
-                    content: rmcp::model::PromptMessageContent::text(PROCESS_INVOICE_PROMPT),
-                }],
-            }),
-            "invoice_loop" => {
-                let invoice_dir = request
-                    .arguments
-                    .as_ref()
-                    .and_then(|args| args.get("invoice_dir"))
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| {
-                        rmcp::Error::invalid_params(
-                            "missing required argument: invoice_dir",
-                            None,
-                        )
-                    })?;
+        // Convert MCP arguments (Option<HashMap<String, Value>>) to HashMap<String, String>
+        let arguments: std::collections::HashMap<String, String> = request
+            .arguments
+            .as_ref()
+            .map(|args| {
+                args.iter()
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
 
-                let prompt_text =
-                    INVOICE_LOOP_PROMPT.replace("${INVOICE_DIR}", invoice_dir);
+        let output = crate::resolve_prompt(&request.name, &arguments)
+            .map_err(|e| rmcp::Error::invalid_params(e, None))?;
 
-                Ok(GetPromptResult {
-                    description: Some(
-                        "Process invoices from a directory one at a time: import, hide, compress"
-                            .into(),
-                    ),
-                    messages: vec![rmcp::model::PromptMessage {
-                        role: rmcp::model::PromptMessageRole::User,
-                        content: rmcp::model::PromptMessageContent::text(prompt_text),
-                    }],
-                })
-            }
-            "review_loop" => {
-                let date_from = request
-                    .arguments
-                    .as_ref()
-                    .and_then(|args| args.get("date_from"))
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| {
-                        rmcp::Error::invalid_params(
-                            "missing required argument: date_from",
-                            None,
-                        )
-                    })?;
-                let date_to = request
-                    .arguments
-                    .as_ref()
-                    .and_then(|args| args.get("date_to"))
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| {
-                        rmcp::Error::invalid_params(
-                            "missing required argument: date_to",
-                            None,
-                        )
-                    })?;
-
-                let output_file = request
-                    .arguments
-                    .as_ref()
-                    .and_then(|args| args.get("output_file"))
-                    .and_then(|v| v.as_str());
-
-                let (interactive_label, mode_instructions, step4_block, step5_block, checklist_item, report_file) = if let Some(file) = output_file {
-                    (
-                        "Non-interactive",
-                        "**NEVER stop, pause, or ask for confirmation.** Process every invoice in the date range \
-                         from first to last without interruption. The ONLY reason to stop is a fatal error that \
-                         prevents the loop from continuing (e.g. server unreachable). Discrepancies are expected — \
-                         log them to the report file and move on. When discrepancies are found, append them to the \
-                         report file and continue to the next document. Do NOT pause for user input. Do NOT apply fixes.",
-                        STEP4_NON_INTERACTIVE,
-                        "",
-                        "- [ ] Discrepancies were appended to report file; no fixes applied",
-                        file,
-                    )
-                } else {
-                    (
-                        "Interactive",
-                        "When discrepancies are found, **pause and present a report** to the user. \
-                         Wait for confirmation before applying any fixes.",
-                        STEP4_INTERACTIVE,
-                        STEP5_INTERACTIVE,
-                        "- [ ] Discrepancies were reported to user; fixes applied only after confirmation",
-                        "",
-                    )
-                };
-
-                let prompt_text = REVIEW_LOOP_PROMPT
-                    .replace("${DATE_FROM}", date_from)
-                    .replace("${DATE_TO}", date_to)
-                    .replace("${INTERACTIVE_LABEL}", interactive_label)
-                    .replace("${MODE_INSTRUCTIONS}", mode_instructions)
-                    .replace("${STEP4_REPORT_BLOCK}", step4_block)
-                    .replace("${STEP5_FIX_BLOCK}", step5_block)
-                    .replace("${CHECKLIST_MODE_ITEM}", checklist_item)
-                    .replace("${REPORT_FILE}", report_file);
-
-                Ok(GetPromptResult {
-                    description: Some(
-                        "Review purchase invoices for a date range: verify against PDF, check contacts, fix discrepancies"
-                            .into(),
-                    ),
-                    messages: vec![rmcp::model::PromptMessage {
-                        role: rmcp::model::PromptMessageRole::User,
-                        content: rmcp::model::PromptMessageContent::text(prompt_text),
-                    }],
-                })
-            }
-            _ => Err(rmcp::Error::invalid_params("unknown prompt", None)),
-        }
+        Ok(GetPromptResult {
+            description: Some(output.description.into()),
+            messages: vec![rmcp::model::PromptMessage {
+                role: rmcp::model::PromptMessageRole::User,
+                content: rmcp::model::PromptMessageContent::text(output.text),
+            }],
+        })
     }
 }
 
@@ -505,6 +379,31 @@ impl HoldedMcp {
         &self,
         pdf_path: &str,
     ) -> Result<CallToolResult, rmcp::Error> {
+        let (uuid, pdf_bytes, output) = self.begin_invoice_upload_core(pdf_path)?;
+
+        // Store session in MCP in-memory HashMap
+        {
+            let mut uploads = self.pending_uploads.lock().unwrap();
+            uploads.insert(
+                uuid,
+                PendingUpload {
+                    id: uuid,
+                    pdf_bytes,
+                    filename: pdf_path.to_string(),
+                    created_at: std::time::Instant::now(),
+                },
+            );
+        }
+
+        Ok(output.into_call_tool_result())
+    }
+
+    /// Core logic for begin_invoice_upload: reads PDF, renders pages.
+    /// Returns (uuid, pdf_bytes, ToolOutput) — caller stores session.
+    pub fn begin_invoice_upload_core(
+        &self,
+        pdf_path: &str,
+    ) -> Result<(uuid::Uuid, Vec<u8>, crate::ToolOutput), rmcp::Error> {
         let pdf_bytes = std::fs::read(pdf_path).map_err(|e| {
             rmcp::Error::invalid_params(format!("Failed to read file '{}': {}", pdf_path, e), None)
         })?;
@@ -520,34 +419,16 @@ impl HoldedMcp {
 
         let page_count = pages.len();
 
-        {
-            let mut uploads = self.pending_uploads.lock().unwrap();
-            uploads.insert(
-                uuid,
-                PendingUpload {
-                    id: uuid,
-                    pdf_bytes,
-                    filename: pdf_path.to_string(),
-                    created_at: std::time::Instant::now(),
-                },
-            );
-        }
-
         let metadata = serde_json::json!({
             "uuid": uuid.to_string(),
             "pages": page_count,
         })
         .to_string();
 
-        let mut content = Vec::with_capacity(page_count + 1);
-        content.push(Content::text(metadata));
-
-        for page_png in pages {
-            let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
-            content.push(Content::image(base64_png, "image/png"));
-        }
-
-        Ok(CallToolResult::success(content))
+        Ok((uuid, pdf_bytes, crate::ToolOutput::TextWithImages {
+            text: metadata,
+            images: pages,
+        }))
     }
 
     #[tool(name = "finish_invoice_upload", description = "Complete purchase invoice upload with extracted data. docType must be 'purchase' (purchase invoice from a supplier) or 'purchaserefund' (refund/credit from a supplier). Sales-side document types are not supported.", vis = pub)]
@@ -555,26 +436,45 @@ impl HoldedMcp {
         &self,
         #[tool(param)] params: FinishInvoiceParams,
     ) -> String {
-        match self.finish_invoice_upload_impl(&params).await {
+        // MCP wrapper: retrieve session from HashMap, call core, cleanup on success
+        let uuid = match uuid::Uuid::parse_str(&params.uuid) {
+            Ok(u) => u,
+            Err(e) => return serde_json::json!({ "error": format!("Invalid UUID: {}", e) }).to_string(),
+        };
+
+        let upload = {
+            let mut uploads = self.pending_uploads.lock().unwrap();
+            match uploads.remove(&uuid) {
+                Some(u) => u,
+                None => {
+                    return serde_json::json!({ "error": "Upload session not found or expired. Call begin_invoice_upload again." }).to_string();
+                }
+            }
+        };
+
+        let pdf_bytes = upload.pdf_bytes;
+        let filename = upload.filename;
+
+        match self
+            .finish_invoice_upload_impl(&params, pdf_bytes.clone(), filename.clone())
+            .await
+        {
             Ok(s) => s,
-            Err(e) => serde_json::json!({ "error": e }).to_string(),
+            Err(e) => {
+                // Re-insert session on failure for retry
+                self.insert_pending_upload_sync(uuid, pdf_bytes, filename);
+                serde_json::json!({ "error": e }).to_string()
+            }
         }
     }
 
-    async fn finish_invoice_upload_impl(
+    /// Core logic for finish_invoice_upload: accepts session data as parameters.
+    pub async fn finish_invoice_upload_impl(
         &self,
         params: &FinishInvoiceParams,
+        pdf_bytes: Vec<u8>,
+        filename: String,
     ) -> Result<String, String> {
-        let uuid =
-            uuid::Uuid::parse_str(&params.uuid).map_err(|e| format!("Invalid UUID: {}", e))?;
-
-        let upload = {
-            let uploads = self.pending_uploads.lock().unwrap();
-            uploads.get(&uuid).cloned().ok_or_else(|| {
-                "Upload session not found or expired. Call begin_invoice_upload again.".to_string()
-            })?
-        };
-
         // Only purchase-side document types are supported
         if !is_purchase_side(&params.doc_type) {
             return Err(format!(
@@ -610,17 +510,12 @@ impl HoldedMcp {
             numbering_series: params.numbering_series.clone(),
             currency: params.currency.clone(),
             total: params.total.clone(),
-            pdf_bytes: upload.pdf_bytes.clone(),
-            filename: upload.filename.clone(),
+            pdf_bytes,
+            filename,
         };
 
         // Run shared pipeline: resolve → create → verify → attach
         let creation = self.create_verify_attach_document(&input).await?;
-
-        // Consume the session so retries don't create duplicates
-        {
-            self.pending_uploads.lock().unwrap().remove(&uuid);
-        }
 
         // Build response
         let mut result = serde_json::json!({
@@ -655,6 +550,35 @@ impl HoldedMcp {
         &self,
         params: &crate::tools::composite::BeginRecreateParams,
     ) -> Result<CallToolResult, rmcp::Error> {
+        let (uuid, doc_type, document_id, pdf_bytes, filename, doc, output) =
+            self.begin_recreate_core(params).await?;
+
+        // Store recreate session in MCP in-memory HashMap
+        {
+            let mut recreates = self.pending_recreates.lock().unwrap();
+            recreates.insert(
+                uuid,
+                PendingRecreate {
+                    id: uuid,
+                    doc_type,
+                    document_id,
+                    pdf_bytes,
+                    filename,
+                    old_document: doc,
+                    created_at: std::time::Instant::now(),
+                },
+            );
+        }
+
+        Ok(output.into_call_tool_result())
+    }
+
+    /// Core logic for begin_recreate: validates, downloads PDF, renders pages.
+    /// Returns (uuid, doc_type, document_id, pdf_bytes, filename, old_document, ToolOutput) — caller stores session.
+    pub async fn begin_recreate_core(
+        &self,
+        params: &crate::tools::composite::BeginRecreateParams,
+    ) -> Result<(uuid::Uuid, String, String, Vec<u8>, String, crate::holded::types::Document, crate::ToolOutput), rmcp::Error> {
         // Validate doc_type is purchase-side
         if !is_purchase_side(&params.doc_type) {
             return Err(rmcp::Error::invalid_params(
@@ -667,7 +591,7 @@ impl HoldedMcp {
             ));
         }
 
-        // Fetch document
+        // Fetch document to validate draft status
         let doc = self
             .client
             .get_document(&params.doc_type, &params.document_id)
@@ -723,24 +647,8 @@ impl HoldedMcp {
         })?;
         let page_count = pages.len();
 
-        // Store recreate session
         let uuid = uuid::Uuid::new_v4();
         let filename = format!("recreate-{}.pdf", params.document_id);
-        {
-            let mut recreates = self.pending_recreates.lock().unwrap();
-            recreates.insert(
-                uuid,
-                PendingRecreate {
-                    id: uuid,
-                    doc_type: params.doc_type.clone(),
-                    document_id: params.document_id.clone(),
-                    pdf_bytes,
-                    filename,
-                    old_document: doc.clone(),
-                    created_at: std::time::Instant::now(),
-                },
-            );
-        }
 
         let metadata = serde_json::json!({
             "uuid": uuid.to_string(),
@@ -750,15 +658,18 @@ impl HoldedMcp {
                 After extraction, call finish_recreate with the corrected values.",
         });
 
-        let mut content = Vec::with_capacity(page_count + 1);
-        content.push(Content::text(metadata.to_string()));
-
-        for page_png in pages {
-            let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
-            content.push(Content::image(base64_png, "image/png"));
-        }
-
-        Ok(CallToolResult::success(content))
+        Ok((
+            uuid,
+            params.doc_type.clone(),
+            params.document_id.clone(),
+            pdf_bytes,
+            filename,
+            doc,
+            crate::ToolOutput::TextWithImages {
+                text: metadata.to_string(),
+                images: pages,
+            },
+        ))
     }
 
     #[tool(
@@ -770,19 +681,67 @@ impl HoldedMcp {
         &self,
         #[tool(param)] params: crate::tools::composite::FinishRecreateParams,
     ) -> String {
-        match self.finish_recreate_impl(&params).await {
+        // MCP wrapper: retrieve session from HashMap, call core, re-insert on failure
+        let uuid = match uuid::Uuid::parse_str(&params.uuid) {
+            Ok(u) => u,
+            Err(e) => return serde_json::json!({ "error": format!("Invalid UUID: {}", e) }).to_string(),
+        };
+
+        let session = {
+            let mut recreates = self.pending_recreates.lock().unwrap();
+            match recreates.remove(&uuid) {
+                Some(s) => s,
+                None => {
+                    return serde_json::json!({ "error": "Recreate session not found or expired. Call begin_recreate again." }).to_string();
+                }
+            }
+        };
+
+        let pdf_bytes = session.pdf_bytes;
+        let filename = session.filename;
+        let session_doc_type = session.doc_type;
+        let session_document_id = session.document_id;
+
+        match self
+            .finish_recreate_impl(
+                &params,
+                pdf_bytes.clone(),
+                filename.clone(),
+                session_doc_type.clone(),
+                session_document_id.clone(),
+            )
+            .await
+        {
             Ok(s) => s,
-            Err(e) => serde_json::json!({ "error": e }).to_string(),
+            Err(e) => {
+                // Re-insert session on failure for retry
+                let mut recreates = self.pending_recreates.lock().unwrap();
+                recreates.insert(
+                    uuid,
+                    PendingRecreate {
+                        id: uuid,
+                        doc_type: session_doc_type,
+                        document_id: session_document_id,
+                        pdf_bytes,
+                        filename,
+                        old_document: session.old_document,
+                        created_at: session.created_at,
+                    },
+                );
+                serde_json::json!({ "error": e }).to_string()
+            }
         }
     }
 
-    async fn finish_recreate_impl(
+    /// Core logic for finish_recreate: accepts session data as parameters.
+    pub async fn finish_recreate_impl(
         &self,
         params: &crate::tools::composite::FinishRecreateParams,
+        pdf_bytes: Vec<u8>,
+        filename: String,
+        session_doc_type: String,
+        session_document_id: String,
     ) -> Result<String, String> {
-        let uuid =
-            uuid::Uuid::parse_str(&params.uuid).map_err(|e| format!("Invalid UUID: {}", e))?;
-
         // Validate doc_type is purchase-side
         if !is_purchase_side(&params.doc_type) {
             return Err(format!(
@@ -792,20 +751,12 @@ impl HoldedMcp {
             ));
         }
 
-        // Retrieve recreate session
-        let session = {
-            let mut recreates = self.pending_recreates.lock().unwrap();
-            recreates.remove(&uuid).ok_or_else(|| {
-                "Recreate session not found or expired. Call begin_recreate again.".to_string()
-            })?
-        };
-
         // Validate doc_type matches
-        if params.doc_type != session.doc_type {
+        if params.doc_type != session_doc_type {
             return Err(format!(
                 "doc_type mismatch: begin_recreate used '{}' but finish_recreate received '{}'. \
                  Use the same doc_type for both calls.",
-                session.doc_type, params.doc_type
+                session_doc_type, params.doc_type
             ));
         }
 
@@ -828,8 +779,8 @@ impl HoldedMcp {
             numbering_series: params.numbering_series.clone(),
             currency: params.currency.clone(),
             total: params.total.clone(),
-            pdf_bytes: session.pdf_bytes,
-            filename: session.filename,
+            pdf_bytes,
+            filename,
         };
 
         // Run shared pipeline: resolve → create → verify → attach
@@ -838,7 +789,7 @@ impl HoldedMcp {
         // Delete old document (only after verification + attachment succeed)
         let (old_document_deleted, warnings) = match self
             .client
-            .delete_document(&session.doc_type, &session.document_id)
+            .delete_document(&session_doc_type, &session_document_id)
             .await
         {
             Ok(_) => (true, creation.warnings),
@@ -847,7 +798,7 @@ impl HoldedMcp {
                 warnings.push(format!(
                     "New document created successfully but failed to delete old document {}: {}. \
                      Please delete it manually.",
-                    session.document_id, e
+                    session_document_id, e
                 ));
                 (false, warnings)
             }
@@ -863,7 +814,7 @@ impl HoldedMcp {
             "total": creation.total,
             "email_sent": null,
             "warnings": warnings,
-            "old_document_id": session.document_id,
+            "old_document_id": session_document_id,
             "old_document_deleted": old_document_deleted,
         });
         if let Some(rate) = creation.currency_change {
@@ -1169,21 +1120,38 @@ impl HoldedMcp {
                     r#type: "supplier".to_string(),
                     code: params.nif.clone(),
                     name: params.name.clone(),
-                    bill_address: params.address.as_ref().map(|address| Address {
+                    custom_id: None,
+                    email: None,
+                    mobile: None,
+                    phone: None,
+                    isperson: None,
+                    iban: None,
+                    swift: None,
+                    sepa_ref: None,
+                    group_id: None,
+                    tax_operation: params.tax_operation.clone(),
+                    sepa_date: None,
+                    client_record: None,
+                    supplier_record: None,
+                    bill_address: params.address.as_ref().map(|address| BillAddressCreate {
                         address: Some(address.clone()),
                         city: params.city.clone(),
                         postal_code: params.postal_code.clone(),
                         province: params.province.clone(),
                         country: params.country.clone(),
-                        country_code: None,
                     }),
-                    tax_operation: params.tax_operation.clone(),
+                    numbering_series: None,
+                    shipping_addresses: None,
                     defaults: params.default_expenses_account.as_ref().map(|name| {
-                        ContactDefaults {
+                        NewContactDefaults {
                             expenses_account_name: Some(name.clone()),
                             ..Default::default()
                         }
                     }),
+                    social_networks: None,
+                    tags: None,
+                    note: None,
+                    contact_persons: None,
                 };
                 let created = self
                     .client
@@ -1255,22 +1223,39 @@ impl HoldedMcp {
             r#type: params.r#type.clone(),
             code: params.code.clone(),
             name: params.name.clone(),
-            bill_address: params.address.as_ref().map(|address| Address {
+            custom_id: None,
+            email: None,
+            mobile: None,
+            phone: None,
+            isperson: None,
+            iban: None,
+            swift: None,
+            sepa_ref: None,
+            group_id: None,
+            tax_operation: params.tax_operation.clone(),
+            sepa_date: None,
+            client_record: None,
+            supplier_record: None,
+            bill_address: params.address.as_ref().map(|address| BillAddressCreate {
                 address: Some(address.clone()),
                 city: params.city.clone(),
                 postal_code: params.postal_code.clone(),
                 province: params.province.clone(),
                 country: params.country.clone(),
-                country_code: None,
             }),
-            tax_operation: params.tax_operation.clone(),
+            numbering_series: None,
+            shipping_addresses: None,
             defaults: params
                 .expenses_account_name
                 .as_ref()
-                .map(|name| ContactDefaults {
+                .map(|name| NewContactDefaults {
                     expenses_account_name: Some(name.clone()),
                     ..Default::default()
                 }),
+            social_networks: None,
+            tags: None,
+            note: None,
+            contact_persons: None,
         };
         match self.client.create_contact(&contact).await {
             Ok(c) => serde_json::json!({ "contact": c }).to_string(),
@@ -1532,13 +1517,16 @@ impl HoldedMcp {
         &self,
         #[tool(param)] params: GetDocumentParams,
     ) -> Result<CallToolResult, rmcp::Error> {
-        self.get_document_impl(&params).await
+        self.get_document_core(&params)
+            .await
+            .map(|output| output.into_call_tool_result())
     }
 
-    async fn get_document_impl(
+    /// Core logic for get_document: returns `ToolOutput::Text` or `ToolOutput::TextWithImages`.
+    pub async fn get_document_core(
         &self,
         params: &GetDocumentParams,
-    ) -> Result<CallToolResult, rmcp::Error> {
+    ) -> Result<crate::ToolOutput, rmcp::Error> {
         // Fetch document data and attachments in parallel; optionally fetch PDF too
         let doc_future = self
             .client
@@ -1547,7 +1535,7 @@ impl HoldedMcp {
             .client
             .list_document_attachments(&params.doc_type, &params.document_id);
 
-        let (doc_result, pdf_result) = if params.include_pdf {
+        if params.include_pdf {
             let pdf_future = self
                 .client
                 .get_document_pdf(&params.doc_type, &params.document_id);
@@ -1556,58 +1544,50 @@ impl HoldedMcp {
             let doc = match doc_r {
                 Ok(doc) => doc,
                 Err(e) => {
-                    return Ok(CallToolResult::success(vec![Content::text(
+                    return Ok(crate::ToolOutput::Text(
                         serde_json::json!({ "error": e.to_string() }).to_string(),
-                    )]));
+                    ));
                 }
             };
             let mut doc_json = Self::build_document_json(&doc, &att_r);
-            let mut content = vec![Content::text(doc_json.to_string())];
 
             // Render PDF pages
             match pdf_r {
                 Ok(pdf_bytes) => match crate::pdf::render_pdf_to_png(&pdf_bytes, 300) {
                     Ok(pages) => {
                         doc_json["pdfPages"] = serde_json::json!(pages.len());
-                        content[0] = Content::text(doc_json.to_string());
-                        for page_png in pages {
-                            let base64_png =
-                                base64::engine::general_purpose::STANDARD.encode(page_png);
-                            content.push(Content::image(base64_png, "image/png"));
-                        }
+                        return Ok(crate::ToolOutput::TextWithImages {
+                            text: doc_json.to_string(),
+                            images: pages,
+                        });
                     }
                     Err(e) => {
-                        content.push(Content::text(format!(
-                            "WARNING: PDF rendering failed: {}",
-                            e
-                        )));
+                        doc_json["pdfWarning"] =
+                            serde_json::json!(format!("PDF rendering failed: {}", e));
+                        return Ok(crate::ToolOutput::Text(doc_json.to_string()));
                     }
                 },
                 Err(e) => {
-                    content.push(Content::text(format!(
-                        "WARNING: Could not retrieve document PDF: {}",
+                    doc_json["pdfWarning"] = serde_json::json!(format!(
+                        "Could not retrieve document PDF: {}",
                         e
-                    )));
+                    ));
+                    return Ok(crate::ToolOutput::Text(doc_json.to_string()));
                 }
             }
+        }
 
-            return Ok(CallToolResult::success(content));
-        } else {
-            let (doc_r, att_r) = tokio::join!(doc_future, att_future);
-            (doc_r, att_r)
-        };
+        let (doc_r, att_r) = tokio::join!(doc_future, att_future);
 
         // include_pdf = false path: text-only response
-        match doc_result {
+        match doc_r {
             Ok(doc) => {
-                let result = Self::build_document_json(&doc, &pdf_result);
-                Ok(CallToolResult::success(vec![Content::text(
-                    result.to_string(),
-                )]))
+                let result = Self::build_document_json(&doc, &att_r);
+                Ok(crate::ToolOutput::Text(result.to_string()))
             }
-            Err(e) => Ok(CallToolResult::success(vec![Content::text(
+            Err(e) => Ok(crate::ToolOutput::Text(
                 serde_json::json!({ "error": e.to_string() }).to_string(),
-            )])),
+            )),
         }
     }
 
@@ -1690,7 +1670,15 @@ impl HoldedMcp {
         &self,
         #[tool(param)] pdf_path: String,
     ) -> Result<CallToolResult, rmcp::Error> {
-        let pdf_bytes = std::fs::read(&pdf_path).map_err(|e| {
+        self.render_pdf_core(&pdf_path)
+            .map(|output| output.into_call_tool_result())
+    }
+
+    pub fn render_pdf_core(
+        &self,
+        pdf_path: &str,
+    ) -> Result<crate::ToolOutput, rmcp::Error> {
+        let pdf_bytes = std::fs::read(pdf_path).map_err(|e| {
             rmcp::Error::invalid_params(
                 format!("Failed to read file '{}': {}", pdf_path, e),
                 None,
@@ -1713,15 +1701,10 @@ impl HoldedMcp {
         })
         .to_string();
 
-        let mut content = Vec::with_capacity(page_count + 1);
-        content.push(Content::text(metadata));
-
-        for page_png in pages {
-            let base64_png = base64::engine::general_purpose::STANDARD.encode(page_png);
-            content.push(Content::image(base64_png, "image/png"));
-        }
-
-        Ok(CallToolResult::success(content))
+        Ok(crate::ToolOutput::TextWithImages {
+            text: metadata,
+            images: pages,
+        })
     }
 
     #[tool(
@@ -2078,16 +2061,33 @@ async fn resolve_or_create_contact_from_input(
         r#type: ct.to_string(),
         code: input.contact_nif.clone().unwrap_or_default(),
         name: input.contact_name.clone(),
-        bill_address: input.contact_address.as_ref().map(|address| Address {
+        custom_id: None,
+        email: None,
+        mobile: None,
+        phone: None,
+        isperson: None,
+        iban: None,
+        swift: None,
+        sepa_ref: None,
+        group_id: None,
+        tax_operation: None,
+        sepa_date: None,
+        client_record: None,
+        supplier_record: None,
+        bill_address: input.contact_address.as_ref().map(|address| BillAddressCreate {
             address: Some(address.clone()),
             city: input.contact_city.clone(),
             postal_code: input.contact_postal_code.clone(),
             province: input.contact_province.clone(),
             country: input.contact_country.clone(),
-            country_code: None,
         }),
-        tax_operation: None,
+        numbering_series: None,
+        shipping_addresses: None,
         defaults: None,
+        social_networks: None,
+        tags: None,
+        note: None,
+        contact_persons: None,
     };
 
     let created = client

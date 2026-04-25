@@ -3089,7 +3089,7 @@ async fn test_update_contact_success() {
     let result = mcp
         .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
             contact_id: "contact-abc".to_string(),
-            bill_address: Some(holded_mcp::holded::types::Address {
+            bill_address: Some(holded_mcp::holded::types::BillAddressUpdate {
                 city: Some("Tallinn".to_string()),
                 country: Some("Estonia".to_string()),
                 ..Default::default()
@@ -3242,7 +3242,7 @@ async fn test_update_contact_defaults() {
     let result = mcp
         .update_contact(holded_mcp::tools::escape_hatch::UpdateContactParams {
             contact_id: "contact-abc".to_string(),
-            defaults: Some(holded_mcp::holded::types::ContactDefaults {
+            defaults: Some(holded_mcp::holded::types::UpdateContactDefaults {
                 currency: Some("eur".to_string()),
                 language: Some("es".to_string()),
                 due_days: Some(30),
