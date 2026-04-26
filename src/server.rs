@@ -1012,16 +1012,27 @@ impl HoldedMcp {
         }
 
         if !verification_errors.is_empty() {
+            let cleanup_msg = match self
+                .client
+                .delete_document(&input.doc_type, &doc.id)
+                .await
+            {
+                Ok(_) => format!("Document {} was deleted to prevent ghost invoice.", doc.id),
+                Err(del_err) => format!(
+                    "WARNING: failed to delete document {}: {}. Delete it manually.",
+                    doc.id, del_err
+                ),
+            };
             return Err(format!(
                 "VERIFICATION FAILED (doc_id={}): {}. Submitted {} item(s) with total={}, \
-                 but stored {} item(s) with total={}. \
-                 The document was created but contains incorrect data.",
+                 but stored {} item(s) with total={}. {}",
                 doc.id,
                 verification_errors.join("; "),
                 submitted_items_count,
                 total.as_deref().unwrap_or("not provided"),
                 stored.items.len(),
                 stored.total.as_deref().unwrap_or("null"),
+                cleanup_msg,
             ));
         }
 
@@ -1032,10 +1043,21 @@ impl HoldedMcp {
             .await;
 
         if let Err(e) = attach_result {
+            let cleanup_msg = match self
+                .client
+                .delete_document(&input.doc_type, &doc.id)
+                .await
+            {
+                Ok(_) => format!("Document {} was deleted to prevent ghost invoice.", doc.id),
+                Err(del_err) => format!(
+                    "WARNING: failed to delete document {}: {}. Delete it manually.",
+                    doc.id, del_err
+                ),
+            };
             warnings.push(format!("PDF attachment failed: {}", e));
             return Err(format!(
-                "Document created (id={}) but PDF attachment failed: {}. You can attach manually or retry.",
-                doc.id, e
+                "Document created (id={}) but PDF attachment failed: {}. {} You can retry.",
+                doc.id, e, cleanup_msg
             ));
         }
 
