@@ -1,4 +1,4 @@
-use rmcp::model::{CallToolRequestParam, GetPromptRequestParam, PromptMessageRole};
+use rmcp::model::{CallToolRequestParams, GetPromptRequestParams, PromptMessageRole};
 use rmcp::service::ServiceExt;
 use std::process::Stdio;
 use tokio::time::{Duration, sleep, timeout};
@@ -12,12 +12,11 @@ async fn test_server_reports_tools() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
-    let params = rmcp::model::PaginatedRequestParam::default();
     let result = running
-        .list_tools(params)
+        .list_tools(None)
         .await
         .expect("list_tools should succeed");
     let tools = result.tools;
@@ -60,22 +59,17 @@ async fn test_calculate_tool_call() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
-    let params = CallToolRequestParam {
-        name: "calculate".into(),
-        arguments: Some(
-            serde_json::json!({
-                "params": {
-                    "expression": "100.50 * 3 + 21"
-                }
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-        ),
-    };
+    let params = CallToolRequestParams::new("calculate").with_arguments(
+        serde_json::json!({
+            "expression": "100.50 * 3 + 21"
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
 
     let result = running
         .call_tool(params)
@@ -113,25 +107,22 @@ async fn test_unknown_tool_returns_error() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
-    let params = CallToolRequestParam {
-        name: "nonexistent_tool".into(),
-        arguments: None,
-    };
+    let params = CallToolRequestParams::new("nonexistent_tool");
 
     let result = running.call_tool(params).await;
     let err = result.expect_err("Unknown tool should return an error");
     let err_msg = err.to_string();
     assert!(
-        err_msg.contains("unknown tool") || err_msg.contains("InvalidParams"),
+        err_msg.contains("not found") || err_msg.contains("InvalidParams"),
         "Unexpected unknown-tool error: {}",
         err_msg
     );
 
     let tools = running
-        .list_tools(rmcp::model::PaginatedRequestParam::default())
+        .list_tools(None)
         .await
         .expect("server should still be alive after unknown tool error");
     assert_eq!(tools.tools.len(), 22, "server should not crash after error");
@@ -189,7 +180,7 @@ async fn test_server_reports_prompts() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
     let prompts = running
@@ -216,13 +207,10 @@ async fn test_process_invoice_prompt_content() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
-    let params = GetPromptRequestParam {
-        name: "process_invoice".to_string(),
-        arguments: None,
-    };
+    let params = GetPromptRequestParams::new("process_invoice");
 
     let prompt_result = running
         .get_prompt(params)
@@ -253,7 +241,7 @@ async fn test_invoice_loop_prompt_listed_and_returns_content() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
     // Verify invoice_loop appears in prompt list
@@ -282,15 +270,12 @@ async fn test_invoice_loop_prompt_listed_and_returns_content() {
     );
 
     // Verify get_prompt substitutes INVOICE_DIR
-    let params = GetPromptRequestParam {
-        name: "invoice_loop".to_string(),
-        arguments: Some(
-            serde_json::json!({"invoice_dir": "/tmp/gastos"})
-                .as_object()
-                .unwrap()
-                .clone(),
-        ),
-    };
+    let params = GetPromptRequestParams::new("invoice_loop").with_arguments(
+        serde_json::json!({"invoice_dir": "/tmp/gastos"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
 
     let result = running
         .get_prompt(params)
@@ -333,14 +318,11 @@ async fn test_invoice_loop_prompt_requires_invoice_dir() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
     // Calling without invoice_dir should fail
-    let params = GetPromptRequestParam {
-        name: "invoice_loop".to_string(),
-        arguments: None,
-    };
+    let params = GetPromptRequestParams::new("invoice_loop");
 
     let result = running.get_prompt(params).await;
     assert!(
@@ -360,7 +342,7 @@ async fn test_review_loop_prompt_listed_and_returns_content() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
     // Verify review_loop appears in prompt list
@@ -394,15 +376,12 @@ async fn test_review_loop_prompt_listed_and_returns_content() {
     );
 
     // Verify get_prompt substitutes dates
-    let params = GetPromptRequestParam {
-        name: "review_loop".to_string(),
-        arguments: Some(
-            serde_json::json!({"date_from": "2026-01-01", "date_to": "2026-03-31"})
-                .as_object()
-                .unwrap()
-                .clone(),
-        ),
-    };
+    let params = GetPromptRequestParams::new("review_loop").with_arguments(
+        serde_json::json!({"date_from": "2026-01-01", "date_to": "2026-03-31"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
 
     let result = running
         .get_prompt(params)
@@ -473,19 +452,16 @@ async fn test_review_loop_prompt_requires_date_from() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
     // Calling with only date_to should fail (missing date_from)
-    let params = GetPromptRequestParam {
-        name: "review_loop".to_string(),
-        arguments: Some(
-            serde_json::json!({"date_to": "2026-03-31"})
-                .as_object()
-                .unwrap()
-                .clone(),
-        ),
-    };
+    let params = GetPromptRequestParams::new("review_loop").with_arguments(
+        serde_json::json!({"date_to": "2026-03-31"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
 
     let result = running.get_prompt(params).await;
     assert!(
@@ -505,19 +481,16 @@ async fn test_review_loop_prompt_requires_date_to() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
     // Calling with only date_from should fail (missing date_to)
-    let params = GetPromptRequestParam {
-        name: "review_loop".to_string(),
-        arguments: Some(
-            serde_json::json!({"date_from": "2026-01-01"})
-                .as_object()
-                .unwrap()
-                .clone(),
-        ),
-    };
+    let params = GetPromptRequestParams::new("review_loop").with_arguments(
+        serde_json::json!({"date_from": "2026-01-01"})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
 
     let result = running.get_prompt(params).await;
     assert!(
@@ -537,22 +510,19 @@ async fn test_review_loop_non_interactive_mode() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
-    let params = GetPromptRequestParam {
-        name: "review_loop".to_string(),
-        arguments: Some(
-            serde_json::json!({
-                "date_from": "2026-01-01",
-                "date_to": "2026-03-31",
-                "output_file": "/tmp/my-review.md"
-            })
-            .as_object()
-            .unwrap()
-            .clone(),
-        ),
-    };
+    let params = GetPromptRequestParams::new("review_loop").with_arguments(
+        serde_json::json!({
+            "date_from": "2026-01-01",
+            "date_to": "2026-03-31",
+            "output_file": "/tmp/my-review.md"
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
 
     let result = running
         .get_prompt(params)
@@ -627,7 +597,7 @@ async fn test_review_loop_lists_output_file_arg() {
     cmd.env("HOLDED_API_KEY", "smoke-test-key");
     cmd.env_remove("RUST_LOG");
 
-    let transport = rmcp::transport::TokioChildProcess::new(&mut cmd).unwrap();
+    let transport = rmcp::transport::TokioChildProcess::new(cmd).unwrap();
     let running = ().serve(transport).await.expect("server should start");
 
     let prompts = running

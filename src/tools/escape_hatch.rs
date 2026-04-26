@@ -1,6 +1,14 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+// -- PDF Path --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct PdfPathParams {
+    /// Absolute path to a PDF file on disk.
+    pub pdf_path: String,
+}
+
 // -- List Contacts --
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]

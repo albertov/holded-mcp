@@ -330,7 +330,7 @@ use crate::tools::{composite, escape_hatch, utility};
 
 /// Generate a human-readable schema string for a `--params` payload type.
 fn params_help<T: JsonSchema>() -> String {
-    let root = schemars::r#gen::SchemaGenerator::default().into_root_schema_for::<T>();
+    let root = schemars::SchemaGenerator::default().into_root_schema_for::<T>();
     let root_json = serde_json::to_value(&root).expect("schema serialization");
     let mut out = String::from("--params schema:\n");
     let mut nested: Vec<(String, serde_json::Value)> = Vec::new();
@@ -376,7 +376,7 @@ fn format_object_fields(
         if let Some(ref ref_name) = ref_name {
             let already_listed = nested_out.iter().any(|(n, _)| n == ref_name);
             if !already_listed {
-                if let Some(def) = root.get("definitions").and_then(|d| d.get(ref_name)) {
+                if let Some(def) = get_definition(root, ref_name) {
                     // Only show nested objects (not simple types)
                     if def.get("properties").is_some() {
                         nested_out.push((ref_name.clone(), def.clone()));
@@ -414,6 +414,20 @@ fn format_object_fields(
     }
 }
 
+/// Look up a definition by name in `$defs` (schemars 1.x) or `definitions` (0.8).
+fn get_definition<'a>(root: &'a serde_json::Value, name: &str) -> Option<&'a serde_json::Value> {
+    root.get("$defs")
+        .and_then(|d| d.get(name))
+        .or_else(|| root.get("definitions").and_then(|d| d.get(name)))
+}
+
+/// Strip the `$ref` prefix to get the bare definition name.
+fn strip_ref_prefix(r: &str) -> &str {
+    r.strip_prefix("#/$defs/")
+        .or_else(|| r.strip_prefix("#/definitions/"))
+        .unwrap_or(r)
+}
+
 /// Follow a `$ref` pointer to its definition, or return the schema as-is.
 fn resolve_schema_ref<'a>(
     schema: &'a serde_json::Value,
@@ -422,8 +436,7 @@ fn resolve_schema_ref<'a>(
     schema
         .get("$ref")
         .and_then(|v| v.as_str())
-        .and_then(|r| r.strip_prefix("#/definitions/"))
-        .and_then(|name| root.get("definitions")?.get(name))
+        .and_then(|r| get_definition(root, strip_ref_prefix(r)))
         .unwrap_or(schema)
 }
 
@@ -435,7 +448,7 @@ fn schema_type_label(
 ) -> (String, Option<String>) {
     // Direct $ref
     if let Some(r) = schema.get("$ref").and_then(|v| v.as_str()) {
-        let name = r.strip_prefix("#/definitions/").unwrap_or(r).to_string();
+        let name = strip_ref_prefix(r).to_string();
         return (name.clone(), Some(name));
     }
 
