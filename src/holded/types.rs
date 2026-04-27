@@ -614,8 +614,8 @@ pub struct NewExpensesAccount {
 #[serde(rename_all = "camelCase")]
 pub struct Document {
     pub id: String,
-    #[serde(rename = "docNumber")]
-    pub invoice_num: String,
+    #[serde(rename = "docNumber", default)]
+    pub invoice_num: Option<String>,
     #[serde(rename = "contact", default)]
     pub contact_id: Option<String>,
     pub date: i64,
@@ -648,11 +648,12 @@ pub struct Document {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentItem {
-    pub name: String,
-    #[serde(rename = "price", deserialize_with = "string_or_number")]
-    pub unit_price: String,
-    #[serde(rename = "units", deserialize_with = "string_or_number")]
-    pub qty: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(rename = "price", default, deserialize_with = "option_string_or_number")]
+    pub unit_price: Option<String>,
+    #[serde(rename = "units", default, deserialize_with = "option_string_or_number")]
+    pub qty: Option<String>,
     #[serde(default)]
     pub taxes: Option<Vec<String>>,
     #[serde(rename = "account", default)]
@@ -1278,7 +1279,7 @@ mod tests {
         let json = r#"{"id": "doc789", "docNumber": "P-002", "contact": "c1", "date": 1700000000, "products": []}"#;
         let doc: Document = serde_json::from_str(json).expect("should deserialize get response");
         assert_eq!(doc.id, "doc789");
-        assert_eq!(doc.invoice_num, "P-002");
+        assert_eq!(doc.invoice_num.as_deref(), Some("P-002"));
         assert_eq!(doc.contact_id.as_deref(), Some("c1"));
     }
 
@@ -1296,6 +1297,36 @@ mod tests {
         let json = r#"{"id": "doc789", "docNumber": "P-002", "date": 1700000000, "products": []}"#;
         let doc: Document = serde_json::from_str(json).expect("absent contact should deserialize");
         assert_eq!(doc.contact_id, None);
+    }
+
+    /// Draft documents may have null docNumber.
+    #[test]
+    fn document_deserializes_null_invoice_num() {
+        let json = r#"{"id": "doc789", "docNumber": null, "contact": "c1", "date": 1700000000, "products": []}"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("null docNumber should deserialize");
+        assert_eq!(doc.invoice_num, None);
+    }
+
+    /// Items with null name should deserialize.
+    #[test]
+    fn document_item_deserializes_null_name() {
+        let json = r#"{"id": "d1", "docNumber": "P-1", "contact": "c1", "date": 1700000000,
+            "products": [{"name": null, "price": "10.00", "units": "1"}]}"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("null item name should deserialize");
+        assert_eq!(doc.items[0].name, None);
+    }
+
+    /// Items with null price/units should deserialize.
+    #[test]
+    fn document_item_deserializes_null_price_and_units() {
+        let json = r#"{"id": "d1", "docNumber": "P-1", "contact": "c1", "date": 1700000000,
+            "products": [{"name": "Svc", "price": null, "units": null}]}"#;
+        let doc: Document =
+            serde_json::from_str(json).expect("null price/units should deserialize");
+        assert_eq!(doc.items[0].unit_price, None);
+        assert_eq!(doc.items[0].qty, None);
     }
 
     /// Bug 4: Holded API returns numeric total with floating-point error.
@@ -1457,9 +1488,9 @@ mod tests {
             "discount": 10
         }"#;
         let item: DocumentItem = serde_json::from_str(json).expect("should match real API shape");
-        assert_eq!(item.name, "Consultoría");
-        assert_eq!(item.unit_price, "100.5");
-        assert_eq!(item.qty, "2");
+        assert_eq!(item.name.as_deref(), Some("Consultoría"));
+        assert_eq!(item.unit_price.as_deref(), Some("100.5"));
+        assert_eq!(item.qty.as_deref(), Some("2"));
         assert_eq!(item.taxes.as_deref(), Some(&["p_iva_21".to_string()][..]));
         assert_eq!(item.accounting_account_id.as_deref(), Some("ea1"));
         assert_eq!(item.discount_percent.as_deref(), Some("10"));
