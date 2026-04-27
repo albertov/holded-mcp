@@ -616,8 +616,8 @@ pub struct Document {
     pub id: String,
     #[serde(rename = "docNumber")]
     pub invoice_num: String,
-    #[serde(rename = "contact")]
-    pub contact_id: String,
+    #[serde(rename = "contact", default)]
+    pub contact_id: Option<String>,
     pub date: i64,
     #[serde(rename = "dueDate", default)]
     pub due_date: Option<i64>,
@@ -1279,7 +1279,23 @@ mod tests {
         let doc: Document = serde_json::from_str(json).expect("should deserialize get response");
         assert_eq!(doc.id, "doc789");
         assert_eq!(doc.invoice_num, "P-002");
-        assert_eq!(doc.contact_id, "c1");
+        assert_eq!(doc.contact_id.as_deref(), Some("c1"));
+    }
+
+    /// Orphaned documents (contact deleted) return null for `contact`.
+    #[test]
+    fn document_deserializes_null_contact() {
+        let json = r#"{"id": "doc789", "docNumber": "P-002", "contact": null, "date": 1700000000, "products": []}"#;
+        let doc: Document = serde_json::from_str(json).expect("null contact should deserialize");
+        assert_eq!(doc.contact_id, None);
+    }
+
+    /// Documents with missing `contact` field also deserialize.
+    #[test]
+    fn document_deserializes_absent_contact() {
+        let json = r#"{"id": "doc789", "docNumber": "P-002", "date": 1700000000, "products": []}"#;
+        let doc: Document = serde_json::from_str(json).expect("absent contact should deserialize");
+        assert_eq!(doc.contact_id, None);
     }
 
     /// Bug 4: Holded API returns numeric total with floating-point error.
