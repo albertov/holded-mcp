@@ -316,6 +316,15 @@ async fn run_cli(server: holded_mcp::server::HoldedMcp, command: Command) {
             }
         }
 
+        // -- LSI Generation --
+        Command::GenerateLsi { params } => match deserialize_params(params) {
+            Ok(p) => match server.generate_lsi_impl(&p).await {
+                Ok(s) => Ok(ToolOutput::Text(s)),
+                Err(e) => Err(format!("{}", e)),
+            },
+            Err(e) => cli_error(e.to_string()),
+        },
+
         // Instructions is handled before run_cli (doesn't need API key/runtime)
         Command::Instructions { .. } => unreachable!(),
     };

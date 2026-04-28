@@ -1,7 +1,7 @@
 use holded_mcp::holded::client::HoldedClient;
 use holded_mcp::server::HoldedMcp;
-use rmcp::handler::server::wrapper::Parameters;
 use lopdf::{Document, Stream, dictionary};
+use rmcp::handler::server::wrapper::Parameters;
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, header, method, path, path_regex, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -277,7 +277,9 @@ async fn test_begin_invoice_upload() {
 
     let pdf_path = write_temp_pdf_file(&sample_renderable_pdf_bytes(1));
     let result = mcp
-        .begin_invoice_upload(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams { pdf_path: pdf_path.to_string_lossy().into_owned() }))
+        .begin_invoice_upload(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams {
+            pdf_path: pdf_path.to_string_lossy().into_owned(),
+        }))
         .await;
     let _ = std::fs::remove_file(pdf_path);
 
@@ -292,7 +294,9 @@ async fn test_begin_invoice_upload_multi_page_pdf() {
 
     let pdf_path = write_temp_pdf_file(&sample_renderable_pdf_bytes(2));
     let result = mcp
-        .begin_invoice_upload(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams { pdf_path: pdf_path.to_string_lossy().into_owned() }))
+        .begin_invoice_upload(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams {
+            pdf_path: pdf_path.to_string_lossy().into_owned(),
+        }))
         .await;
     let _ = std::fs::remove_file(pdf_path);
 
@@ -358,27 +362,29 @@ async fn test_finish_invoice_existing_contact() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "SUP-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "SUP-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Test item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(result.contains("doc123") || result.contains("P-0001"));
@@ -440,27 +446,29 @@ async fn test_finish_invoice_new_contact() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Test item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(result.contains("doc456") || result.contains("P-0002"));
@@ -525,27 +533,29 @@ async fn test_finish_invoice_sends_contact_id_directly() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Test".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -610,27 +620,29 @@ async fn test_finish_invoice_partial_failure() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Test item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(result.contains("error") || result.contains("doc-err"));
@@ -708,27 +720,29 @@ async fn test_finish_invoice_numbering_series() {
         .await;
 
     let _ = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: Some("Factura Compra".to_string()),
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Test item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: Some("Factura Compra".to_string()),
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 }
 
@@ -742,21 +756,23 @@ async fn test_finish_invoice_rejects_sales_doc_type() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "invoice".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "invoice".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -780,13 +796,15 @@ async fn test_send_document() {
         .await;
 
     let result = mcp
-        .send_document(Parameters(holded_mcp::tools::escape_hatch::SendDocumentParams {
-            doc_type: "invoice".to_string(),
-            document_id: "doc123".to_string(),
-            emails: vec!["test@example.com".to_string()],
-            subject: Some("This is a test subject".to_string()),
-            message: Some("This is a test message that is long enough".to_string()),
-        }))
+        .send_document(Parameters(
+            holded_mcp::tools::escape_hatch::SendDocumentParams {
+                doc_type: "invoice".to_string(),
+                document_id: "doc123".to_string(),
+                emails: vec!["test@example.com".to_string()],
+                subject: Some("This is a test subject".to_string()),
+                message: Some("This is a test message that is long enough".to_string()),
+            },
+        ))
         .await;
 
     assert!(result.contains("success"));
@@ -813,14 +831,16 @@ async fn test_pay_document() {
         .await;
 
     let result = mcp
-        .pay_document(Parameters(holded_mcp::tools::escape_hatch::PayDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc123".to_string(),
-            date: "2026-01-15".to_string(),
-            amount: "100.00".to_string(),
-            treasury_id: "treasury123".to_string(),
-            description: Some("Payment test".to_string()),
-        }))
+        .pay_document(Parameters(
+            holded_mcp::tools::escape_hatch::PayDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc123".to_string(),
+                date: "2026-01-15".to_string(),
+                amount: "100.00".to_string(),
+                treasury_id: "treasury123".to_string(),
+                description: Some("Payment test".to_string()),
+            },
+        ))
         .await;
 
     assert!(result.contains("payment123"));
@@ -833,7 +853,9 @@ async fn test_upload_session_expiry() {
     let mcp = HoldedMcp::new(client, None);
 
     let result = mcp
-        .begin_invoice_upload(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams { pdf_path: "nonexistent.pdf".to_string() }))
+        .begin_invoice_upload(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams {
+            pdf_path: "nonexistent.pdf".to_string(),
+        }))
         .await;
     let error = result.expect_err("missing PDF should return an error");
     assert!(
@@ -902,27 +924,29 @@ async fn test_field_mappings() {
         .await;
 
     let _ = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "SUP-002".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Service A".to_string(),
-                units: "2".to_string(),
-                unit_price: "50.00".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "SUP-002".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Service A".to_string(),
+                    units: "2".to_string(),
+                    unit_price: "50.00".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 }
 
@@ -936,21 +960,23 @@ async fn test_finish_invoice_rejects_creditnote() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "creditnote".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "creditnote".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -992,27 +1018,29 @@ async fn test_finish_invoice_invalid_numbering_series() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: Some("Nonexistent Series".to_string()),
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Test item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: Some("Nonexistent Series".to_string()),
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(result.contains("error") || result.contains("numbering series"));
@@ -1028,21 +1056,23 @@ async fn test_send_email_purchase_error() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: Some("test@example.com".to_string()),
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: Some("test@example.com".to_string()),
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -1109,27 +1139,29 @@ async fn test_finish_invoice_purchaserefund() {
         .await;
 
     let _ = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchaserefund".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "SUP-REF-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Refund item".to_string(),
-                units: "1".to_string(),
-                unit_price: "50".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchaserefund".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "SUP-REF-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Refund item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "50".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 }
 
@@ -1143,21 +1175,23 @@ async fn test_finish_invoice_rejects_estimate() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "estimate".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "estimate".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -1176,21 +1210,23 @@ async fn test_finish_invoice_rejects_receiptnote() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "receiptnote".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "receiptnote".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -1212,27 +1248,29 @@ async fn test_session_survives_failed_finish() {
     // No taxes mock — finish will fail when trying to list taxes (404)
     // This tests that the session survives a failed finish attempt
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "TEST-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "TEST-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     // Should have failed
@@ -1346,27 +1384,29 @@ async fn test_finish_invoice_comma_decimal_normalization() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "COMMA-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Test item".to_string(),
-                units: "1".to_string(),
-                unit_price: "30,57".to_string(), // comma!
-                taxes: Some(vec!["p_iva_21".to_string()]),
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: Some("36,99".to_string()), // comma!
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "COMMA-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Test item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "30,57".to_string(), // comma!
+                    taxes: Some(vec!["p_iva_21".to_string()]),
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: Some("36,99".to_string()), // comma!
+            },
+        ))
         .await;
 
     assert!(
@@ -1442,27 +1482,29 @@ async fn test_finish_invoice_verification_mismatch() {
     // No attach mock — verification should fail before reaching it
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "VER-001".to_string(),
-            date: "2026-01-15".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Real item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100.00".to_string(),
-                taxes: Some(vec!["p_iva_21".to_string()]),
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: Some("121.00".to_string()),
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "VER-001".to_string(),
+                date: "2026-01-15".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Real item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100.00".to_string(),
+                    taxes: Some(vec!["p_iva_21".to_string()]),
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: Some("121.00".to_string()),
+            },
+        ))
         .await;
 
     assert!(result.contains("error"), "should contain 'error': {result}");
@@ -1509,11 +1551,13 @@ async fn test_get_document_empty_shell_warning() {
         .await;
 
     let result = extract_text(
-        mcp.get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-empty".to_string(),
-            include_pdf: false,
-        }))
+        mcp.get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-empty".to_string(),
+                include_pdf: false,
+            },
+        ))
         .await,
     );
 
@@ -1560,11 +1604,13 @@ async fn test_get_document_no_warning_for_valid() {
         .await;
 
     let result = extract_text(
-        mcp.get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-valid".to_string(),
-            include_pdf: false,
-        }))
+        mcp.get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-valid".to_string(),
+                include_pdf: false,
+            },
+        ))
         .await,
     );
 
@@ -1611,11 +1657,13 @@ async fn test_get_document_currency_warning() {
         .await;
 
     let result = extract_text(
-        mcp.get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-usd".to_string(),
-            include_pdf: false,
-        }))
+        mcp.get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-usd".to_string(),
+                include_pdf: false,
+            },
+        ))
         .await,
     );
 
@@ -1656,11 +1704,13 @@ async fn test_get_document_no_currency_warning_for_eur() {
         .await;
 
     let result = extract_text(
-        mcp.get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-eur".to_string(),
-            include_pdf: false,
-        }))
+        mcp.get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-eur".to_string(),
+                include_pdf: false,
+            },
+        ))
         .await,
     );
 
@@ -1694,11 +1744,13 @@ async fn test_get_document_no_currency_warning_for_string_one() {
         .await;
 
     let result = extract_text(
-        mcp.get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-eur2".to_string(),
-            include_pdf: false,
-        }))
+        mcp.get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-eur2".to_string(),
+                include_pdf: false,
+            },
+        ))
         .await,
     );
 
@@ -1743,11 +1795,13 @@ async fn test_get_document_includes_attachments() {
         .await;
 
     let result = extract_text(
-        mcp.get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-att".to_string(),
-            include_pdf: false,
-        }))
+        mcp.get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-att".to_string(),
+                include_pdf: false,
+            },
+        ))
         .await,
     );
 
@@ -1798,11 +1852,13 @@ async fn test_get_document_no_attachments_when_empty() {
         .await;
 
     let result = extract_text(
-        mcp.get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-noatt".to_string(),
-            include_pdf: false,
-        }))
+        mcp.get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-noatt".to_string(),
+                include_pdf: false,
+            },
+        ))
         .await,
     );
 
@@ -1850,17 +1906,19 @@ async fn test_list_documents_currency_warning() {
         .await;
 
     let result = mcp
-        .list_documents(Parameters(holded_mcp::tools::escape_hatch::ListDocumentsParams {
-            doc_type: "purchase".to_string(),
-            date_from: None,
-            date_to: None,
-            paid: None,
-            contact_id: None,
-            billed: None,
-            sort: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_documents(Parameters(
+            holded_mcp::tools::escape_hatch::ListDocumentsParams {
+                doc_type: "purchase".to_string(),
+                date_from: None,
+                date_to: None,
+                paid: None,
+                contact_id: None,
+                billed: None,
+                sort: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     assert!(
@@ -1911,17 +1969,19 @@ async fn test_list_documents_has_more_with_limit() {
         .await;
 
     let result = mcp
-        .list_documents(Parameters(holded_mcp::tools::escape_hatch::ListDocumentsParams {
-            doc_type: "purchase".to_string(),
-            date_from: None,
-            date_to: None,
-            paid: None,
-            contact_id: None,
-            billed: None,
-            sort: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_documents(Parameters(
+            holded_mcp::tools::escape_hatch::ListDocumentsParams {
+                doc_type: "purchase".to_string(),
+                date_from: None,
+                date_to: None,
+                paid: None,
+                contact_id: None,
+                billed: None,
+                sort: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     assert!(
@@ -1988,17 +2048,19 @@ async fn test_list_documents_no_has_more_under_limit() {
         .await;
 
     let result = mcp
-        .list_documents(Parameters(holded_mcp::tools::escape_hatch::ListDocumentsParams {
-            doc_type: "purchase".to_string(),
-            date_from: None,
-            date_to: None,
-            paid: None,
-            contact_id: None,
-            billed: None,
-            sort: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_documents(Parameters(
+            holded_mcp::tools::escape_hatch::ListDocumentsParams {
+                doc_type: "purchase".to_string(),
+                date_from: None,
+                date_to: None,
+                paid: None,
+                contact_id: None,
+                billed: None,
+                sort: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     assert!(
@@ -2054,17 +2116,19 @@ async fn test_list_documents_offset() {
 
     // Request with offset=10, limit=10 → should get 5 remaining docs
     let result = mcp
-        .list_documents(Parameters(holded_mcp::tools::escape_hatch::ListDocumentsParams {
-            doc_type: "purchase".to_string(),
-            date_from: None,
-            date_to: None,
-            paid: None,
-            contact_id: None,
-            billed: None,
-            sort: None,
-            limit: 10,
-            offset: 10,
-        }))
+        .list_documents(Parameters(
+            holded_mcp::tools::escape_hatch::ListDocumentsParams {
+                doc_type: "purchase".to_string(),
+                date_from: None,
+                date_to: None,
+                paid: None,
+                contact_id: None,
+                billed: None,
+                sort: None,
+                limit: 10,
+                offset: 10,
+            },
+        ))
         .await;
 
     assert!(
@@ -2146,11 +2210,13 @@ async fn test_get_document_include_pdf_currency_warning() {
         .await;
 
     let result = mcp
-        .get_document(Parameters(holded_mcp::tools::escape_hatch::GetDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-usd-review".to_string(),
-            include_pdf: true,
-        }))
+        .get_document(Parameters(
+            holded_mcp::tools::escape_hatch::GetDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-usd-review".to_string(),
+                include_pdf: true,
+            },
+        ))
         .await;
 
     let result = result.expect("get_document with includePdf should succeed");
@@ -2209,7 +2275,9 @@ async fn test_render_pdf_valid_file() {
     let pdf_path = write_temp_pdf_file(&pdf_bytes);
 
     let result = mcp
-        .render_pdf(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams { pdf_path: pdf_path.to_string_lossy().to_string() }))
+        .render_pdf(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams {
+            pdf_path: pdf_path.to_string_lossy().to_string(),
+        }))
         .await
         .expect("render_pdf should succeed");
 
@@ -2253,7 +2321,11 @@ async fn test_render_pdf_invalid_file() {
     let path = std::env::temp_dir().join(format!("holded-mcp-test-{}.txt", uuid::Uuid::new_v4()));
     std::fs::write(&path, b"This is not a PDF").expect("write should succeed");
 
-    let result = mcp.render_pdf(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams { pdf_path: path.to_string_lossy().to_string() })).await;
+    let result = mcp
+        .render_pdf(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams {
+            pdf_path: path.to_string_lossy().to_string(),
+        }))
+        .await;
     assert!(result.is_err(), "render_pdf should fail for non-PDF file");
 
     std::fs::remove_file(&path).ok();
@@ -2266,7 +2338,9 @@ async fn test_render_pdf_missing_file() {
     let mcp = HoldedMcp::new(client, None);
 
     let result = mcp
-        .render_pdf(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams { pdf_path: "/tmp/nonexistent-holded-mcp-test.pdf".to_string() }))
+        .render_pdf(Parameters(holded_mcp::tools::escape_hatch::PdfPathParams {
+            pdf_path: "/tmp/nonexistent-holded-mcp-test.pdf".to_string(),
+        }))
         .await;
     assert!(result.is_err(), "render_pdf should fail for missing file");
 }
@@ -2295,20 +2369,22 @@ async fn test_update_document_rejects_approved() {
         .await;
 
     let result = mcp
-        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-approved".to_string(),
-            items: Some(vec![holded_mcp::tools::composite::LineItem {
-                description: "Updated item".to_string(),
-                units: "1".to_string(),
-                unit_price: "200".to_string(),
-                taxes: None,
-                discount: None,
-            }]),
-            date: None,
-            notes: None,
-            expenses_account: None,
-        }))
+        .update_document(Parameters(
+            holded_mcp::tools::composite::UpdateDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-approved".to_string(),
+                items: Some(vec![holded_mcp::tools::composite::LineItem {
+                    description: "Updated item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "200".to_string(),
+                    taxes: None,
+                    discount: None,
+                }]),
+                date: None,
+                notes: None,
+                expenses_account: None,
+            },
+        ))
         .await;
 
     assert!(result.contains("error"), "should contain 'error': {result}");
@@ -2388,20 +2464,22 @@ async fn test_update_document_success() {
         .await;
 
     let result = mcp
-        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-draft".to_string(),
-            items: Some(vec![holded_mcp::tools::composite::LineItem {
-                description: "New item".to_string(),
-                units: "1".to_string(),
-                unit_price: "200".to_string(),
-                taxes: Some(vec!["p_iva_21".to_string()]),
-                discount: None,
-            }]),
-            date: None,
-            notes: None,
-            expenses_account: None,
-        }))
+        .update_document(Parameters(
+            holded_mcp::tools::composite::UpdateDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-draft".to_string(),
+                items: Some(vec![holded_mcp::tools::composite::LineItem {
+                    description: "New item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "200".to_string(),
+                    taxes: Some(vec!["p_iva_21".to_string()]),
+                    discount: None,
+                }]),
+                date: None,
+                notes: None,
+                expenses_account: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -2453,14 +2531,16 @@ async fn test_update_document_response_without_id() {
         .await;
 
     let result = mcp
-        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-no-id".to_string(),
-            items: None,
-            date: Some("2024-05-21".to_string()),
-            notes: None,
-            expenses_account: None,
-        }))
+        .update_document(Parameters(
+            holded_mcp::tools::composite::UpdateDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-no-id".to_string(),
+                items: None,
+                date: Some("2024-05-21".to_string()),
+                notes: None,
+                expenses_account: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -2491,14 +2571,16 @@ async fn test_pay_document_failure_status() {
         .await;
 
     let result = mcp
-        .pay_document(Parameters(holded_mcp::tools::escape_hatch::PayDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc123".to_string(),
-            date: "2026-01-15".to_string(),
-            amount: "41.86".to_string(),
-            treasury_id: "invalid-treasury".to_string(),
-            description: None,
-        }))
+        .pay_document(Parameters(
+            holded_mcp::tools::escape_hatch::PayDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc123".to_string(),
+                date: "2026-01-15".to_string(),
+                amount: "41.86".to_string(),
+                treasury_id: "invalid-treasury".to_string(),
+                description: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -2564,15 +2646,17 @@ async fn test_update_contact_success() {
     mount_contacts_page2(&server, 0).await;
 
     let result = mcp
-        .update_contact(Parameters(holded_mcp::tools::escape_hatch::UpdateContactParams {
-            contact_id: "contact-abc".to_string(),
-            bill_address: Some(holded_mcp::holded::types::BillAddressUpdate {
-                city: Some("Tallinn".to_string()),
-                country: Some("Estonia".to_string()),
+        .update_contact(Parameters(
+            holded_mcp::tools::escape_hatch::UpdateContactParams {
+                contact_id: "contact-abc".to_string(),
+                bill_address: Some(holded_mcp::holded::types::BillAddressUpdate {
+                    city: Some("Tallinn".to_string()),
+                    country: Some("Estonia".to_string()),
+                    ..Default::default()
+                }),
                 ..Default::default()
-            }),
-            ..Default::default()
-        }))
+            },
+        ))
         .await;
 
     assert!(
@@ -2611,11 +2695,13 @@ async fn test_update_contact_not_found() {
         .await;
 
     let result = mcp
-        .update_contact(Parameters(holded_mcp::tools::escape_hatch::UpdateContactParams {
-            contact_id: "nonexistent".to_string(),
-            name: Some("New Name".to_string()),
-            ..Default::default()
-        }))
+        .update_contact(Parameters(
+            holded_mcp::tools::escape_hatch::UpdateContactParams {
+                contact_id: "nonexistent".to_string(),
+                name: Some("New Name".to_string()),
+                ..Default::default()
+            },
+        ))
         .await;
 
     assert!(
@@ -2661,11 +2747,13 @@ async fn test_update_contact_type() {
     mount_contacts_page2(&server, 0).await;
 
     let result = mcp
-        .update_contact(Parameters(holded_mcp::tools::escape_hatch::UpdateContactParams {
-            contact_id: "contact-abc".to_string(),
-            contact_type: Some("client".to_string()),
-            ..Default::default()
-        }))
+        .update_contact(Parameters(
+            holded_mcp::tools::escape_hatch::UpdateContactParams {
+                contact_id: "contact-abc".to_string(),
+                contact_type: Some("client".to_string()),
+                ..Default::default()
+            },
+        ))
         .await;
 
     assert!(
@@ -2717,16 +2805,18 @@ async fn test_update_contact_defaults() {
     mount_contacts_page2(&server, 0).await;
 
     let result = mcp
-        .update_contact(Parameters(holded_mcp::tools::escape_hatch::UpdateContactParams {
-            contact_id: "contact-abc".to_string(),
-            defaults: Some(holded_mcp::holded::types::UpdateContactDefaults {
-                currency: Some("eur".to_string()),
-                language: Some("es".to_string()),
-                due_days: Some(30),
+        .update_contact(Parameters(
+            holded_mcp::tools::escape_hatch::UpdateContactParams {
+                contact_id: "contact-abc".to_string(),
+                defaults: Some(holded_mcp::holded::types::UpdateContactDefaults {
+                    currency: Some("eur".to_string()),
+                    language: Some("es".to_string()),
+                    due_days: Some(30),
+                    ..Default::default()
+                }),
                 ..Default::default()
-            }),
-            ..Default::default()
-        }))
+            },
+        ))
         .await;
 
     assert!(
@@ -2759,9 +2849,11 @@ async fn test_delete_contact_success() {
         .await;
 
     let result = mcp
-        .delete_contact(Parameters(holded_mcp::tools::escape_hatch::DeleteContactParams {
-            contact_id: "contact-to-delete".to_string(),
-        }))
+        .delete_contact(Parameters(
+            holded_mcp::tools::escape_hatch::DeleteContactParams {
+                contact_id: "contact-to-delete".to_string(),
+            },
+        ))
         .await;
 
     assert!(
@@ -2791,9 +2883,11 @@ async fn test_delete_contact_not_found() {
         .await;
 
     let result = mcp
-        .delete_contact(Parameters(holded_mcp::tools::escape_hatch::DeleteContactParams {
-            contact_id: "nonexistent".to_string(),
-        }))
+        .delete_contact(Parameters(
+            holded_mcp::tools::escape_hatch::DeleteContactParams {
+                contact_id: "nonexistent".to_string(),
+            },
+        ))
         .await;
 
     assert!(
@@ -2859,27 +2953,29 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "INV-ACD".to_string(),
-            date: "2026-03-01".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "INV-ACD".to_string(),
+                date: "2026-03-01".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     // If the mock matched (expect(1)), the test passes — applyContactDefaults: false was sent
@@ -2958,27 +3054,29 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "INV-EA".to_string(),
-            date: "2026-03-01".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "SaaS License".to_string(),
-                units: "1".to_string(),
-                unit_price: "50".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: Some("Software".to_string()),
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "INV-EA".to_string(),
+                date: "2026-03-01".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "SaaS License".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "50".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: Some("Software".to_string()),
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -3042,27 +3140,29 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "INV-MM".to_string(),
-            date: "2026-03-01".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "SaaS License".to_string(),
-                units: "1".to_string(),
-                unit_price: "50".to_string(),
-                taxes: None,
-                discount: None,
-            }],
-            expenses_account: Some("Software".to_string()),
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "INV-MM".to_string(),
+                date: "2026-03-01".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "SaaS License".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "50".to_string(),
+                    taxes: None,
+                    discount: None,
+                }],
+                expenses_account: Some("Software".to_string()),
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -3148,20 +3248,22 @@ async fn test_update_document_sends_exp_account_id() {
         .await;
 
     let result = mcp
-        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-upd".to_string(),
-            items: Some(vec![holded_mcp::tools::composite::LineItem {
-                description: "New item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: None,
-            }]),
-            date: None,
-            notes: None,
-            expenses_account: Some("Software".to_string()),
-        }))
+        .update_document(Parameters(
+            holded_mcp::tools::composite::UpdateDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-upd".to_string(),
+                items: Some(vec![holded_mcp::tools::composite::LineItem {
+                    description: "New item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: None,
+                }]),
+                date: None,
+                notes: None,
+                expenses_account: Some("Software".to_string()),
+            },
+        ))
         .await;
 
     // If the mock matched, expAccountId was sent
@@ -3241,20 +3343,22 @@ async fn test_update_document_with_direct_tax_keys() {
         .await;
 
     let result = mcp
-        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-tax".to_string(),
-            items: Some(vec![holded_mcp::tools::composite::LineItem {
-                description: "Item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: Some(vec!["p_iva_adqintrabs_0".to_string()]),
-                discount: None,
-            }]),
-            date: None,
-            notes: None,
-            expenses_account: None,
-        }))
+        .update_document(Parameters(
+            holded_mcp::tools::composite::UpdateDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-tax".to_string(),
+                items: Some(vec![holded_mcp::tools::composite::LineItem {
+                    description: "Item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: Some(vec!["p_iva_adqintrabs_0".to_string()]),
+                    discount: None,
+                }]),
+                date: None,
+                notes: None,
+                expenses_account: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -3297,20 +3401,22 @@ async fn test_update_document_rejects_unknown_tax_key() {
         .await;
 
     let result = mcp
-        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-unk".to_string(),
-            items: Some(vec![holded_mcp::tools::composite::LineItem {
-                description: "Item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: Some(vec!["p_iva_nonexistent_99".to_string()]),
-                discount: None,
-            }]),
-            date: None,
-            notes: None,
-            expenses_account: None,
-        }))
+        .update_document(Parameters(
+            holded_mcp::tools::composite::UpdateDocumentParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-unk".to_string(),
+                items: Some(vec![holded_mcp::tools::composite::LineItem {
+                    description: "Item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: Some(vec!["p_iva_nonexistent_99".to_string()]),
+                    discount: None,
+                }]),
+                date: None,
+                notes: None,
+                expenses_account: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -3376,27 +3482,29 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(holded_mcp::tools::composite::FinishInvoiceParams {
-            uuid: uuid.to_string(),
-            doc_type: "purchase".to_string(),
-            contact_id: "test-contact-id".to_string(),
-            supplier_invoice_num: "INV-DISC".to_string(),
-            date: "2026-03-01".to_string(),
-            due_date: None,
-            notes: None,
-            items: vec![holded_mcp::tools::composite::LineItem {
-                description: "Discounted Item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: None,
-                discount: Some("10".to_string()),
-            }],
-            expenses_account: None,
-            numbering_series: None,
-            currency: "eur".to_string(),
-            send_email: None,
-            total: None,
-        }))
+        .finish_invoice_upload(Parameters(
+            holded_mcp::tools::composite::FinishInvoiceParams {
+                uuid: uuid.to_string(),
+                doc_type: "purchase".to_string(),
+                contact_id: "test-contact-id".to_string(),
+                supplier_invoice_num: "INV-DISC".to_string(),
+                date: "2026-03-01".to_string(),
+                due_date: None,
+                notes: None,
+                items: vec![holded_mcp::tools::composite::LineItem {
+                    description: "Discounted Item".to_string(),
+                    units: "1".to_string(),
+                    unit_price: "100".to_string(),
+                    taxes: None,
+                    discount: Some("10".to_string()),
+                }],
+                expenses_account: None,
+                numbering_series: None,
+                currency: "eur".to_string(),
+                send_email: None,
+                total: None,
+            },
+        ))
         .await;
 
     assert!(
@@ -3484,10 +3592,12 @@ async fn test_begin_recreate_draft_document() {
         .await;
 
     let result = mcp
-        .begin_recreate(Parameters(holded_mcp::tools::composite::BeginRecreateParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-recreate".to_string(),
-        }))
+        .begin_recreate(Parameters(
+            holded_mcp::tools::composite::BeginRecreateParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-recreate".to_string(),
+            },
+        ))
         .await
         .expect("begin_recreate should succeed for draft document");
 
@@ -3564,10 +3674,12 @@ async fn test_begin_recreate_approved_document_rejected() {
         .await;
 
     let result = mcp
-        .begin_recreate(Parameters(holded_mcp::tools::composite::BeginRecreateParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-approved".to_string(),
-        }))
+        .begin_recreate(Parameters(
+            holded_mcp::tools::composite::BeginRecreateParams {
+                doc_type: "purchase".to_string(),
+                document_id: "doc-approved".to_string(),
+            },
+        ))
         .await;
 
     assert!(result.is_err(), "should reject approved document");
@@ -4066,12 +4178,14 @@ async fn test_list_contacts_nif_exact_match() {
 
     // Search with normalized NIF (no dashes/dots) — should match "A-95.758.389" at score 1.0
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: Some("A95758389".to_string()),
-            name: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: Some("A95758389".to_string()),
+                name: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4098,12 +4212,14 @@ async fn test_list_contacts_nif_single_digit_typo() {
 
     // One digit wrong in a 9-char NIF: Levenshtein distance = 1, score ≈ 0.89
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: Some("B12345679".to_string()), // last digit 9 instead of 8
-            name: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: Some("B12345679".to_string()), // last digit 9 instead of 8
+                name: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4133,12 +4249,14 @@ async fn test_list_contacts_nif_country_prefix_stripped() {
 
     // Query with ES prefix — should be stripped and match "B12345678"
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: Some("ESB12345678".to_string()),
-            name: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: Some("ESB12345678".to_string()),
+                name: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4168,12 +4286,14 @@ async fn test_list_contacts_nif_no_match() {
 
     // Completely different NIF — no match
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: Some("Z00000000".to_string()),
-            name: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: Some("Z00000000".to_string()),
+                name: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4202,12 +4322,14 @@ async fn test_list_contacts_name_case_insensitive() {
 
     // lowercase query should match uppercase stored name
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("anthropic".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("anthropic".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4232,12 +4354,14 @@ async fn test_list_contacts_name_legal_suffix_stripped() {
 
     // Query without legal suffix should match contact with suffix
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("Iberdrola Clientes".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("Iberdrola Clientes".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4268,12 +4392,14 @@ async fn test_list_contacts_name_below_threshold() {
 
     // Completely different name — no match
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("Totally Unrelated Company".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("Totally Unrelated Company".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4304,12 +4430,14 @@ async fn test_list_contacts_name_top_5_cap() {
     mount_contacts_page2(&server, 1).await;
 
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("Consulting Group".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("Consulting Group".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4343,12 +4471,14 @@ async fn test_list_contacts_name_substring_match() {
     mount_contacts_page2(&server, 1).await;
 
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("Seguridad Social".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("Seguridad Social".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4377,12 +4507,14 @@ async fn test_list_contacts_name_substring_single_word() {
     mount_contacts_page2(&server, 1).await;
 
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("Social".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("Social".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4412,12 +4544,14 @@ async fn test_list_contacts_name_typo_in_substring() {
     mount_contacts_page2(&server, 1).await;
 
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("Seguridda Social".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("Seguridda Social".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4443,12 +4577,14 @@ async fn test_list_contacts_name_prefix_still_works() {
     mount_contacts_page2(&server, 1).await;
 
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: None,
-            name: Some("Tesorería General".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: None,
+                name: Some("Tesorería General".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4479,12 +4615,14 @@ async fn test_list_contacts_or_different_contacts() {
 
     // NIF matches Acme (B12345678), name matches Anthropic
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: Some("B12345678".to_string()),
-            name: Some("Anthropic".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: Some("B12345678".to_string()),
+                name: Some("Anthropic".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4516,12 +4654,14 @@ async fn test_list_contacts_or_same_contact_deduplicated() {
 
     // Both NIF and name match the same contact (Acme)
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: Some("B12345678".to_string()),
-            name: Some("Acme Consulting".to_string()),
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: Some("B12345678".to_string()),
+                name: Some("Acme Consulting".to_string()),
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
@@ -4561,12 +4701,14 @@ async fn test_list_contacts_nif_returns_all_above_threshold() {
 
     // NIF-only query — should return ALL matches, not capped at 3
     let result = mcp
-        .list_contacts(Parameters(holded_mcp::tools::escape_hatch::ListContactsParams {
-            nif: Some("B12345670".to_string()),
-            name: None,
-            limit: 10,
-            offset: 0,
-        }))
+        .list_contacts(Parameters(
+            holded_mcp::tools::escape_hatch::ListContactsParams {
+                nif: Some("B12345670".to_string()),
+                name: None,
+                limit: 10,
+                offset: 0,
+            },
+        ))
         .await;
 
     let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();

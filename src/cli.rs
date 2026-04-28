@@ -102,6 +102,11 @@ pub enum Command {
         #[arg(long)]
         params: Option<String>,
     },
+    // -- LSI Generation --
+    GenerateLsi {
+        #[arg(long)]
+        params: Option<String>,
+    },
     // -- Instructions (prompts) --
     Instructions {
         /// Prompt name (e.g., "process-invoice"). Omit to list all prompts.
@@ -584,6 +589,10 @@ pub fn augment_subcommands(mut cmd: clap::Command) -> clap::Command {
         ("begin-recreate", params_help::<BeginRecreateParams>()),
         ("finish-recreate", params_help::<FinishRecreateParams>()),
         ("render-pdf", params_help::<PdfPathParams>()),
+        (
+            "generate-lsi",
+            params_help::<crate::lsi::types::GenerateLsiParams>(),
+        ),
     ];
 
     for (name, help) in schemas {

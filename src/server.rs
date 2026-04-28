@@ -134,8 +134,14 @@ impl HoldedMcp {
         exchange_client: Option<crate::exchange::ExchangeRateClient>,
     ) -> Self {
         let tool_router = ToolRouter::<Self>::new()
-            .with_route((Self::begin_invoice_upload_tool_attr(), Self::begin_invoice_upload))
-            .with_route((Self::finish_invoice_upload_tool_attr(), Self::finish_invoice_upload))
+            .with_route((
+                Self::begin_invoice_upload_tool_attr(),
+                Self::begin_invoice_upload,
+            ))
+            .with_route((
+                Self::finish_invoice_upload_tool_attr(),
+                Self::finish_invoice_upload,
+            ))
             .with_route((Self::calculate_tool_attr(), Self::calculate))
             .with_route((Self::list_contacts_tool_attr(), Self::list_contacts))
             .with_route((Self::get_contact_tool_attr(), Self::get_contact))
@@ -143,19 +149,29 @@ impl HoldedMcp {
             .with_route((Self::update_contact_tool_attr(), Self::update_contact))
             .with_route((Self::delete_contact_tool_attr(), Self::delete_contact))
             .with_route((Self::list_taxes_tool_attr(), Self::list_taxes))
-            .with_route((Self::list_expenses_accounts_tool_attr(), Self::list_expenses_accounts))
-            .with_route((Self::create_expenses_account_tool_attr(), Self::create_expenses_account))
+            .with_route((
+                Self::list_expenses_accounts_tool_attr(),
+                Self::list_expenses_accounts,
+            ))
+            .with_route((
+                Self::create_expenses_account_tool_attr(),
+                Self::create_expenses_account,
+            ))
             .with_route((Self::list_documents_tool_attr(), Self::list_documents))
             .with_route((Self::get_document_tool_attr(), Self::get_document))
             .with_route((Self::send_document_tool_attr(), Self::send_document))
-            .with_route((Self::list_numbering_series_tool_attr(), Self::list_numbering_series))
+            .with_route((
+                Self::list_numbering_series_tool_attr(),
+                Self::list_numbering_series,
+            ))
             .with_route((Self::list_treasuries_tool_attr(), Self::list_treasuries))
             .with_route((Self::pay_document_tool_attr(), Self::pay_document))
             .with_route((Self::render_pdf_tool_attr(), Self::render_pdf))
             .with_route((Self::update_document_tool_attr(), Self::update_document))
             .with_route((Self::get_exchange_rate_tool_attr(), Self::get_exchange_rate))
             .with_route((Self::begin_recreate_tool_attr(), Self::begin_recreate))
-            .with_route((Self::finish_recreate_tool_attr(), Self::finish_recreate));
+            .with_route((Self::finish_recreate_tool_attr(), Self::finish_recreate))
+            .with_route((Self::generate_lsi_tool_attr(), Self::generate_lsi));
         Self {
             client,
             pending_uploads: Arc::new(Mutex::new(HashMap::new())),
@@ -243,8 +259,7 @@ impl ServerHandler for HoldedMcp {
             .enable_prompts()
             .build();
 
-        InitializeResult::new(caps)
-            .with_server_info(Implementation::new("holded-mcp", "0.1.0"))
+        InitializeResult::new(caps).with_server_info(Implementation::new("holded-mcp", "0.1.0"))
     }
 
     async fn list_tools(
@@ -333,7 +348,10 @@ impl ServerHandler for HoldedMcp {
 // -- Composite Tools --
 
 impl HoldedMcp {
-    #[tool(name = "begin_invoice_upload", description = "Read a PDF invoice and render pages as images for analysis")]
+    #[tool(
+        name = "begin_invoice_upload",
+        description = "Read a PDF invoice and render pages as images for analysis"
+    )]
     pub async fn begin_invoice_upload(
         &self,
         Parameters(params): Parameters<crate::tools::escape_hatch::PdfPathParams>,
@@ -371,11 +389,17 @@ impl HoldedMcp {
         pdf_path: &str,
     ) -> Result<(uuid::Uuid, Vec<u8>, crate::ToolOutput), rmcp::ErrorData> {
         let pdf_bytes = std::fs::read(pdf_path).map_err(|e| {
-            rmcp::ErrorData::invalid_params(format!("Failed to read file '{}': {}", pdf_path, e), None)
+            rmcp::ErrorData::invalid_params(
+                format!("Failed to read file '{}': {}", pdf_path, e),
+                None,
+            )
         })?;
 
         if !pdf_bytes.starts_with(b"%PDF") {
-            return Err(rmcp::ErrorData::invalid_params("File is not a valid PDF", None));
+            return Err(rmcp::ErrorData::invalid_params(
+                "File is not a valid PDF",
+                None,
+            ));
         }
 
         let uuid = uuid::Uuid::new_v4();
@@ -401,7 +425,10 @@ impl HoldedMcp {
         ))
     }
 
-    #[tool(name = "finish_invoice_upload", description = "Complete purchase invoice upload with extracted data. docType must be 'purchase' (purchase invoice from a supplier) or 'purchaserefund' (refund/credit from a supplier). Sales-side document types are not supported.\n\nAll decimal fields use dot separator (1234.56). Non-EUR currency is auto-converted using the historical exchange rate for the invoice date.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}")]
+    #[tool(
+        name = "finish_invoice_upload",
+        description = "Complete purchase invoice upload with extracted data. docType must be 'purchase' (purchase invoice from a supplier) or 'purchaserefund' (refund/credit from a supplier). Sales-side document types are not supported.\n\nAll decimal fields use dot separator (1234.56). Non-EUR currency is auto-converted using the historical exchange rate for the invoice date.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}"
+    )]
     pub async fn finish_invoice_upload(
         &self,
         Parameters(params): Parameters<FinishInvoiceParams>,
@@ -501,7 +528,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "begin_recreate",
-        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document.\n\nNote: tax codes CAN be changed via update_document (use the `taxes` field on line items). Only use recreate for currency, exchange rate, or contact changes.\n\n⛔ NEVER call get_document on a document you are recreating — not before begin_recreate, not between begin_recreate and finish_recreate, not at any point during the recreate workflow. The old document's metadata is WRONG (that is why you are recreating it). Reading it will contaminate your extraction with incorrect values. Extract ALL data fresh from the PDF images returned here, then call finish_recreate.",
+        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document.\n\nNote: tax codes CAN be changed via update_document (use the `taxes` field on line items). Only use recreate for currency, exchange rate, or contact changes.\n\n⛔ NEVER call get_document on a document you are recreating — not before begin_recreate, not between begin_recreate and finish_recreate, not at any point during the recreate workflow. The old document's metadata is WRONG (that is why you are recreating it). Reading it will contaminate your extraction with incorrect values. Extract ALL data fresh from the PDF images returned here, then call finish_recreate."
     )]
     pub async fn begin_recreate(
         &self,
@@ -649,7 +676,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "finish_recreate",
-        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}",
+        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}"
     )]
     pub async fn finish_recreate(
         &self,
@@ -818,12 +845,8 @@ impl HoldedMcp {
         let contact_id = input.contact_id.clone();
 
         // Resolve taxes, normalize item decimals, build line items
-        let (items, item_warnings, resolved_exp_account_id) = resolve_line_items(
-            &self.client,
-            &input.items,
-            &input.expenses_account,
-        )
-        .await?;
+        let (items, item_warnings, resolved_exp_account_id) =
+            resolve_line_items(&self.client, &input.items, &input.expenses_account).await?;
         warnings.extend(item_warnings);
 
         let submitted_items_count = items.len();
@@ -1011,11 +1034,7 @@ impl HoldedMcp {
         }
 
         if !verification_errors.is_empty() {
-            let cleanup_msg = match self
-                .client
-                .delete_document(&input.doc_type, &doc.id)
-                .await
-            {
+            let cleanup_msg = match self.client.delete_document(&input.doc_type, &doc.id).await {
                 Ok(_) => format!("Document {} was deleted to prevent ghost invoice.", doc.id),
                 Err(del_err) => format!(
                     "WARNING: failed to delete document {}: {}. Delete it manually.",
@@ -1042,11 +1061,7 @@ impl HoldedMcp {
             .await;
 
         if let Err(e) = attach_result {
-            let cleanup_msg = match self
-                .client
-                .delete_document(&input.doc_type, &doc.id)
-                .await
-            {
+            let cleanup_msg = match self.client.delete_document(&input.doc_type, &doc.id).await {
                 Ok(_) => format!("Document {} was deleted to prevent ghost invoice.", doc.id),
                 Err(del_err) => format!(
                     "WARNING: failed to delete document {}: {}. Delete it manually.",
@@ -1074,8 +1089,14 @@ impl HoldedMcp {
 // -- Escape Hatch: Contacts --
 
 impl HoldedMcp {
-    #[tool(name = "list_contacts", description = "List contacts from Holded. Supports limit/offset pagination. Optional nif/name filters enable fuzzy matching with matchScore (top 5).\n\nUI link per contact: https://app.holded.com/contacts/{id}")]
-    pub async fn list_contacts(&self, Parameters(params): Parameters<ListContactsParams>) -> String {
+    #[tool(
+        name = "list_contacts",
+        description = "List contacts from Holded. Supports limit/offset pagination. Optional nif/name filters enable fuzzy matching with matchScore (top 5).\n\nUI link per contact: https://app.holded.com/contacts/{id}"
+    )]
+    pub async fn list_contacts(
+        &self,
+        Parameters(params): Parameters<ListContactsParams>,
+    ) -> String {
         let has_filters = params.nif.is_some() || params.name.is_some();
 
         match self.client.all_contacts().await {
@@ -1106,7 +1127,10 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_contact", description = "Get a contact by ID.\n\nUI link: https://app.holded.com/contacts/{contact_id}")]
+    #[tool(
+        name = "get_contact",
+        description = "Get a contact by ID.\n\nUI link: https://app.holded.com/contacts/{contact_id}"
+    )]
     pub async fn get_contact(&self, Parameters(params): Parameters<GetContactParams>) -> String {
         match self.client.get_contact(&params.contact_id).await {
             Ok(contact) => serde_json::json!({ "contact": contact }).to_string(),
@@ -1114,16 +1138,28 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "delete_contact", description = "Delete a contact by ID. The contact should have no documents associated with it — reassign or delete documents first. Holded may reject deletion if documents still reference this contact.")]
-    pub async fn delete_contact(&self, Parameters(params): Parameters<DeleteContactParams>) -> String {
+    #[tool(
+        name = "delete_contact",
+        description = "Delete a contact by ID. The contact should have no documents associated with it — reassign or delete documents first. Holded may reject deletion if documents still reference this contact."
+    )]
+    pub async fn delete_contact(
+        &self,
+        Parameters(params): Parameters<DeleteContactParams>,
+    ) -> String {
         match self.client.delete_contact(&params.contact_id).await {
             Ok(resp) => serde_json::json!({ "status": resp.status, "info": resp.info }).to_string(),
             Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
         }
     }
 
-    #[tool(name = "create_contact", description = "Create a new contact. Returns the created contact with its id.\n\nUI link: https://app.holded.com/contacts/{id}")]
-    pub async fn create_contact(&self, Parameters(params): Parameters<CreateContactParams>) -> String {
+    #[tool(
+        name = "create_contact",
+        description = "Create a new contact. Returns the created contact with its id.\n\nUI link: https://app.holded.com/contacts/{id}"
+    )]
+    pub async fn create_contact(
+        &self,
+        Parameters(params): Parameters<CreateContactParams>,
+    ) -> String {
         let contact = NewContact {
             r#type: params.r#type.clone(),
             code: params.code.clone(),
@@ -1170,9 +1206,12 @@ impl HoldedMcp {
 
     #[tool(
         name = "update_contact",
-        description = "Update an existing contact's fields. Only top-level fields you provide will be updated (partial update). Nested objects (billAddress, defaults, socialNetworks, numberingSeries) replace the entire object — include all fields you want to keep. shippingAddresses replaces the entire array.",
+        description = "Update an existing contact's fields. Only top-level fields you provide will be updated (partial update). Nested objects (billAddress, defaults, socialNetworks, numberingSeries) replace the entire object — include all fields you want to keep. shippingAddresses replaces the entire array."
     )]
-    pub async fn update_contact(&self, Parameters(params): Parameters<UpdateContactParams>) -> String {
+    pub async fn update_contact(
+        &self,
+        Parameters(params): Parameters<UpdateContactParams>,
+    ) -> String {
         match self.update_contact_impl(&params).await {
             Ok(json) => json,
             Err(e) => serde_json::json!({ "error": e }).to_string(),
@@ -1265,7 +1304,10 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "list_expenses_accounts", description = "List expenses accounts")]
+    #[tool(
+        name = "list_expenses_accounts",
+        description = "List expenses accounts"
+    )]
     pub async fn list_expenses_accounts(&self) -> String {
         match self.client.list_expenses_accounts().await {
             Ok(accounts) => serde_json::json!({ "accounts": accounts }).to_string(),
@@ -1273,7 +1315,10 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "create_expenses_account", description = "Create a new expenses account")]
+    #[tool(
+        name = "create_expenses_account",
+        description = "Create a new expenses account"
+    )]
     pub async fn create_expenses_account(
         &self,
         Parameters(params): Parameters<CreateExpensesAccountParams>,
@@ -1293,7 +1338,10 @@ impl HoldedMcp {
 // -- Escape Hatch: Documents --
 
 impl HoldedMcp {
-    #[tool(name = "list_documents", description = "List documents by type with optional filters. Supports limit/offset pagination. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nUI links per document:\n- https://app.holded.com/doc/purchase/{id}/edit\n- https://app.holded.com/expenses#open:purchase-{id}")]
+    #[tool(
+        name = "list_documents",
+        description = "List documents by type with optional filters. Supports limit/offset pagination. All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nUI links per document:\n- https://app.holded.com/doc/purchase/{id}/edit\n- https://app.holded.com/expenses#open:purchase-{id}"
+    )]
     pub async fn list_documents(
         &self,
         Parameters(params): Parameters<crate::tools::escape_hatch::ListDocumentsParams>,
@@ -1407,7 +1455,10 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "get_document", description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nSet `includePdf` to true to also render the attached PDF as page images for visual verification. When comparing a non-EUR PDF, multiply the EUR amounts by `currencyChange` to recover the original face values.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The whole point of recreation is that the stored data is WRONG. Reading it will bias your extraction from the PDF with incorrect values.\n\nUI links:\n- Document: https://app.holded.com/doc/purchase/{document_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{document_id}\n- Contact: https://app.holded.com/contacts/{contact_id}")]
+    #[tool(
+        name = "get_document",
+        description = "Get a document by ID. Returns warnings if the document appears to be an empty shell (items=[], total=0). All amounts are in EUR; `currency` shows original currency and `currencyChange` the exchange rate.\n\nSet `includePdf` to true to also render the attached PDF as page images for visual verification. When comparing a non-EUR PDF, multiply the EUR amounts by `currencyChange` to recover the original face values.\n\n⛔ NEVER call this on a document you are about to recreate or are currently recreating via begin_recreate/finish_recreate. The whole point of recreation is that the stored data is WRONG. Reading it will bias your extraction from the PDF with incorrect values.\n\nUI links:\n- Document: https://app.holded.com/doc/purchase/{document_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{document_id}\n- Contact: https://app.holded.com/contacts/{contact_id}"
+    )]
     pub async fn get_document(
         &self,
         Parameters(params): Parameters<GetDocumentParams>,
@@ -1527,7 +1578,10 @@ impl HoldedMcp {
     }
 
     #[tool(name = "send_document", description = "Send a document via email")]
-    pub async fn send_document(&self, Parameters(params): Parameters<SendDocumentParams>) -> String {
+    pub async fn send_document(
+        &self,
+        Parameters(params): Parameters<SendDocumentParams>,
+    ) -> String {
         if let Some(ref subject) = params.subject
             && subject.len() < 10
         {
@@ -1557,7 +1611,10 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "render_pdf", description = "Render a local PDF file as page images for visual inspection. Read-only — does not initiate any upload or import workflow. Use this to quickly inspect on-disk PDFs.")]
+    #[tool(
+        name = "render_pdf",
+        description = "Render a local PDF file as page images for visual inspection. Read-only — does not initiate any upload or import workflow. Use this to quickly inspect on-disk PDFs."
+    )]
     pub async fn render_pdf(
         &self,
         Parameters(params): Parameters<crate::tools::escape_hatch::PdfPathParams>,
@@ -1568,11 +1625,17 @@ impl HoldedMcp {
 
     pub fn render_pdf_core(&self, pdf_path: &str) -> Result<crate::ToolOutput, rmcp::ErrorData> {
         let pdf_bytes = std::fs::read(pdf_path).map_err(|e| {
-            rmcp::ErrorData::invalid_params(format!("Failed to read file '{}': {}", pdf_path, e), None)
+            rmcp::ErrorData::invalid_params(
+                format!("Failed to read file '{}': {}", pdf_path, e),
+                None,
+            )
         })?;
 
         if !pdf_bytes.starts_with(b"%PDF") {
-            return Err(rmcp::ErrorData::invalid_params("File is not a valid PDF", None));
+            return Err(rmcp::ErrorData::invalid_params(
+                "File is not a valid PDF",
+                None,
+            ));
         }
 
         let pages = crate::pdf::render_pdf_to_png(&pdf_bytes, 300).map_err(|e| {
@@ -1595,7 +1658,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "update_document",
-        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Cannot change currency, exchange rate, or contact — use begin_recreate/finish_recreate to correct those fields on draft documents.\n\nLine items accept a `taxes` field with direct tax keys (e.g. `[\"p_iva_adqintrabs_0\"]`) — use this to fix tax codes without recreating the document. Call `list_taxes` to discover available keys.",
+        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Cannot change currency, exchange rate, or contact — use begin_recreate/finish_recreate to correct those fields on draft documents.\n\nLine items accept a `taxes` field with direct tax keys (e.g. `[\"p_iva_adqintrabs_0\"]`) — use this to fix tax codes without recreating the document. Call `list_taxes` to discover available keys."
     )]
     pub async fn update_document(
         &self,
@@ -1636,12 +1699,8 @@ impl HoldedMcp {
 
         // Resolve items if provided
         let items = if let Some(ref line_items) = params.items {
-            let (resolved, item_warnings, _) = resolve_line_items(
-                &self.client,
-                line_items,
-                &params.expenses_account,
-            )
-            .await?;
+            let (resolved, item_warnings, _) =
+                resolve_line_items(&self.client, line_items, &params.expenses_account).await?;
             warnings.extend(item_warnings);
             Some(resolved)
         } else {
@@ -1712,7 +1771,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "get_exchange_rate",
-        description = "Get historical exchange rate for a specific date. Returns the rate to convert from the given currency to EUR, and the Holded currencyChange multiplier (EUR → original). Uses CurrencyLayer API with local file cache. Cached rates are returned instantly without an API call.",
+        description = "Get historical exchange rate for a specific date. Returns the rate to convert from the given currency to EUR, and the Holded currencyChange multiplier (EUR → original). Uses CurrencyLayer API with local file cache. Cached rates are returned instantly without an API call."
     )]
     pub async fn get_exchange_rate(
         &self,
@@ -1764,7 +1823,10 @@ impl HoldedMcp {
 // -- Escape Hatch: Numbering Series --
 
 impl HoldedMcp {
-    #[tool(name = "list_numbering_series", description = "List numbering series for a document type")]
+    #[tool(
+        name = "list_numbering_series",
+        description = "List numbering series for a document type"
+    )]
     pub async fn list_numbering_series(
         &self,
         Parameters(params): Parameters<ListNumberingSeriesParams>,
@@ -1779,7 +1841,10 @@ impl HoldedMcp {
 // -- Escape Hatch: Treasuries & Payments --
 
 impl HoldedMcp {
-    #[tool(name = "list_treasuries", description = "List available treasuries (bank accounts). Call this before pay_document to get valid treasury IDs — never guess or hardcode them.")]
+    #[tool(
+        name = "list_treasuries",
+        description = "List available treasuries (bank accounts). Call this before pay_document to get valid treasury IDs — never guess or hardcode them."
+    )]
     pub async fn list_treasuries(&self) -> String {
         match self.client.list_treasuries().await {
             Ok(treasuries) => serde_json::json!({ "treasuries": treasuries }).to_string(),
@@ -1787,7 +1852,10 @@ impl HoldedMcp {
         }
     }
 
-    #[tool(name = "pay_document", description = "Register a payment for a document. Requires doc_type (e.g. 'purchase', 'invoice') and document_id. IMPORTANT: call list_treasuries first to get a valid treasury ID — never guess or hardcode IDs. Invalid treasury IDs cause silent failures (empty payment object, no error). WARNING: paying a draft document will auto-accept it — verify all data is correct before paying, because accepted documents cannot be modified.")]
+    #[tool(
+        name = "pay_document",
+        description = "Register a payment for a document. Requires doc_type (e.g. 'purchase', 'invoice') and document_id. IMPORTANT: call list_treasuries first to get a valid treasury ID — never guess or hardcode IDs. Invalid treasury IDs cause silent failures (empty payment object, no error). WARNING: paying a draft document will auto-accept it — verify all data is correct before paying, because accepted documents cannot be modified."
+    )]
     pub async fn pay_document(&self, Parameters(params): Parameters<PayDocumentParams>) -> String {
         match self.pay_document_impl(&params).await {
             Ok(s) => s,
@@ -1840,7 +1908,10 @@ impl HoldedMcp {
 // -- Utility Tools --
 
 impl HoldedMcp {
-    #[tool(name = "calculate", description = "Evaluate arithmetic expression using exact decimal arithmetic. ALWAYS use this for any computation — totals, subtotals, unit prices, verifications, currency conversions. Never compute mentally.")]
+    #[tool(
+        name = "calculate",
+        description = "Evaluate arithmetic expression using exact decimal arithmetic. ALWAYS use this for any computation — totals, subtotals, unit prices, verifications, currency conversions. Never compute mentally."
+    )]
     pub async fn calculate(&self, Parameters(params): Parameters<CalculateParams>) -> String {
         match calculate(&params.expression, params.round_to) {
             Ok(result) => serde_json::json!({ "result": result }).to_string(),
@@ -2150,6 +2221,100 @@ async fn resolve_numbering_series(
             .collect::<Vec<_>>()
             .join(", ")
     ))
+}
+
+// -- LSI Generation --
+
+impl HoldedMcp {
+    #[tool(
+        name = "generate_lsi",
+        description = "Generate AEAT LSI accounting books (Libros Registro) for a fiscal year. Fetches all invoices and purchases from Holded, transforms them into AEAT-compliant format, generates an XLSX workbook with 3 sheets (EXPEDIDAS_INGRESOS, RECIBIDAS_GASTOS, BIENES-INVERSIÓN), downloads all document PDFs into quarterly folders, and packages everything into a zip file. Returns the path to the zip. Long-running operation (5-15 min for 200+ documents)."
+    )]
+    pub async fn generate_lsi(
+        &self,
+        Parameters(params): Parameters<crate::lsi::types::GenerateLsiParams>,
+    ) -> String {
+        match self.generate_lsi_impl(&params).await {
+            Ok(json) => json,
+            Err(e) => serde_json::json!({ "error": e.to_string() }).to_string(),
+        }
+    }
+
+    pub async fn generate_lsi_impl(
+        &self,
+        params: &crate::lsi::types::GenerateLsiParams,
+    ) -> Result<String, crate::lsi::LsiError> {
+        use crate::lsi::classify::sanitize_filename;
+        use crate::lsi::package::create_zip;
+        use crate::lsi::pdf_download::{create_folder_structure, download_all_pdfs};
+        use crate::lsi::transform::build_lsi_data;
+        use crate::lsi::xlsx::generate_xlsx;
+
+        tracing::info!(
+            fiscal_year = params.fiscal_year,
+            nif = %params.nif,
+            "Starting LSI generation"
+        );
+
+        // 1. Build LSI data from Holded
+        let data = build_lsi_data(&self.client, params).await?;
+
+        // 2. Generate XLSX
+        let xlsx_bytes = generate_xlsx(&data)?;
+
+        // 3. Create temp directory for output
+        let base_name = format!(
+            "{}{}T@{}",
+            params.fiscal_year,
+            params.nif,
+            sanitize_filename(&params.name)
+        );
+
+        let work_dir = tempfile::Builder::new()
+            .prefix("holded-lsi-")
+            .tempdir()
+            .map_err(crate::lsi::LsiError::Io)?;
+        let content_dir = work_dir.path().join(&base_name);
+        std::fs::create_dir_all(&content_dir)?;
+
+        // Write XLSX
+        let xlsx_filename = format!("{}.xlsx", base_name);
+        std::fs::write(content_dir.join(&xlsx_filename), &xlsx_bytes)?;
+
+        // 4. Download PDFs
+        create_folder_structure(&content_dir)?;
+        let pdf_report = download_all_pdfs(&self.client, &data.pdf_jobs, &content_dir).await;
+
+        // 5. Create zip
+        let zip_filename = format!("{}.zip", base_name);
+        let zip_path = std::path::PathBuf::from("/tmp").join(&zip_filename);
+        create_zip(&content_dir, &zip_path)?;
+
+        // 6. Cleanup work directory (zip is in /tmp)
+        drop(work_dir);
+
+        tracing::info!(
+            zip_path = %zip_path.display(),
+            expedidas = data.expedidas.len(),
+            recibidas = data.recibidas.len(),
+            bienes_inversion = data.bienes_inversion.len(),
+            pdfs_downloaded = pdf_report.downloaded,
+            pdfs_failed = pdf_report.failed,
+            "LSI generation complete"
+        );
+
+        Ok(serde_json::json!({
+            "zip_path": zip_path.to_string_lossy(),
+            "expedidas_count": data.expedidas.len(),
+            "recibidas_count": data.recibidas.len(),
+            "bienes_inversion_count": data.bienes_inversion.len(),
+            "pdfs_downloaded": pdf_report.downloaded,
+            "pdfs_failed": pdf_report.failed,
+            "pdf_failures": pdf_report.failures,
+            "skipped_documents": data.skipped_documents,
+        })
+        .to_string())
+    }
 }
 
 #[cfg(test)]

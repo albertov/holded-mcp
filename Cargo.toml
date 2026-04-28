@@ -59,6 +59,12 @@ chrono-tz = "0.10"
 # Temp directories
 tempfile = "3"
 
+# XLSX generation (LSI books)
+rust_xlsxwriter = "0.94"
+
+# Zip packaging (LSI output)
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
 [lints.rust]
 warnings = "deny"
 unused = { level = "deny", priority = -1 }

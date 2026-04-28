@@ -650,9 +650,17 @@ pub struct Document {
 pub struct DocumentItem {
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(rename = "price", default, deserialize_with = "option_string_or_number")]
+    #[serde(
+        rename = "price",
+        default,
+        deserialize_with = "option_string_or_number"
+    )]
     pub unit_price: Option<String>,
-    #[serde(rename = "units", default, deserialize_with = "option_string_or_number")]
+    #[serde(
+        rename = "units",
+        default,
+        deserialize_with = "option_string_or_number"
+    )]
     pub qty: Option<String>,
     #[serde(default)]
     pub taxes: Option<Vec<String>>,
@@ -1303,8 +1311,7 @@ mod tests {
     #[test]
     fn document_deserializes_null_invoice_num() {
         let json = r#"{"id": "doc789", "docNumber": null, "contact": "c1", "date": 1700000000, "products": []}"#;
-        let doc: Document =
-            serde_json::from_str(json).expect("null docNumber should deserialize");
+        let doc: Document = serde_json::from_str(json).expect("null docNumber should deserialize");
         assert_eq!(doc.invoice_num, None);
     }
 
@@ -1313,8 +1320,7 @@ mod tests {
     fn document_item_deserializes_null_name() {
         let json = r#"{"id": "d1", "docNumber": "P-1", "contact": "c1", "date": 1700000000,
             "products": [{"name": null, "price": "10.00", "units": "1"}]}"#;
-        let doc: Document =
-            serde_json::from_str(json).expect("null item name should deserialize");
+        let doc: Document = serde_json::from_str(json).expect("null item name should deserialize");
         assert_eq!(doc.items[0].name, None);
     }
 
