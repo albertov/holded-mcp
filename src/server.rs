@@ -90,12 +90,12 @@ pub(crate) const STEP5_INTERACTIVE: &str = r#"### Step 5: Apply Fixes (if confir
 
 #### Fixing Invoice Data
 
-Call `update_document` with the corrected fields:
+Call `update_document` with the corrected fields (including tax codes via the `taxes` field on line items — no need to recreate the document for tax fixes):
 ```
 update_document(
   doc_type="invoiceproviders",
   document_id="<doc_id>",
-  items=[...corrected items...],
+  items=[{..., taxes: ["p_iva_adqintrabs_0"]}],
   date="2026-02-12",
   expenses_account="Services"
 )
@@ -501,7 +501,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "begin_recreate",
-        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document.\n\n⛔ NEVER call get_document on a document you are recreating — not before begin_recreate, not between begin_recreate and finish_recreate, not at any point during the recreate workflow. The old document's metadata is WRONG (that is why you are recreating it). Reading it will contaminate your extraction with incorrect values. Extract ALL data fresh from the PDF images returned here, then call finish_recreate.",
+        description = "Prepare a draft purchase document for recreation. Returns the document's PDF as rendered page images. Use this when a document has incorrect currency, exchange rate, or other immutable fields that cannot be fixed via update_document.\n\nNote: tax codes CAN be changed via update_document (use the `taxes` field on line items). Only use recreate for currency, exchange rate, or contact changes.\n\n⛔ NEVER call get_document on a document you are recreating — not before begin_recreate, not between begin_recreate and finish_recreate, not at any point during the recreate workflow. The old document's metadata is WRONG (that is why you are recreating it). Reading it will contaminate your extraction with incorrect values. Extract ALL data fresh from the PDF images returned here, then call finish_recreate.",
     )]
     pub async fn begin_recreate(
         &self,
@@ -1596,7 +1596,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "update_document",
-        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Cannot change currency, exchange rate, or contact — use begin_recreate/finish_recreate to correct those fields on draft documents.",
+        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Cannot change currency, exchange rate, or contact — use begin_recreate/finish_recreate to correct those fields on draft documents.\n\nLine items accept a `taxes` field with direct tax keys (e.g. `[\"p_iva_adqintrabs_0\"]`) — use this to fix tax codes without recreating the document. Mutually exclusive with `vatPercent`/`retentionPercent`. Call `list_taxes` to discover available keys.",
     )]
     pub async fn update_document(
         &self,
