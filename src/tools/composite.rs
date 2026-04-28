@@ -58,10 +58,14 @@ pub struct LineItem {
     pub units: String,
     pub unit_price: String,
     /// Tax keys to apply directly (e.g. `["p_iva_adqintrabs_0"]`).
+    /// **Prefer this over `vatPercent`** when you need a specific tax key —
+    /// multiple taxes share the same percentage (e.g. five different 0% taxes).
     /// Mutually exclusive with `vatPercent` / `retentionPercent`.
     /// Use `list_taxes` to discover available keys.
     #[serde(default)]
     pub taxes: Option<Vec<String>>,
+    /// VAT percentage shorthand (e.g. `"21"`). Resolved to a tax key internally.
+    /// **Ambiguous at 0%** — use `taxes` with the exact key instead.
     #[serde(default)]
     pub vat_percent: Option<String>,
     #[serde(default)]
