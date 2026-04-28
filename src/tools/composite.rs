@@ -57,6 +57,11 @@ pub struct LineItem {
     pub description: String,
     pub units: String,
     pub unit_price: String,
+    /// Tax keys to apply directly (e.g. `["p_iva_adqintrabs_0"]`).
+    /// Mutually exclusive with `vatPercent` / `retentionPercent`.
+    /// Use `list_taxes` to discover available keys.
+    #[serde(default)]
+    pub taxes: Option<Vec<String>>,
     #[serde(default)]
     pub vat_percent: Option<String>,
     #[serde(default)]

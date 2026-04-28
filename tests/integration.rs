@@ -370,6 +370,7 @@ async fn test_finish_invoice_existing_contact() {
                 description: "Test item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -453,6 +454,7 @@ async fn test_finish_invoice_new_contact() {
                 description: "Test item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -539,6 +541,7 @@ async fn test_finish_invoice_sends_contact_id_directly() {
                 description: "Test".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -625,6 +628,7 @@ async fn test_finish_invoice_partial_failure() {
                 description: "Test item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -724,6 +728,7 @@ async fn test_finish_invoice_numbering_series() {
                 description: "Test item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -919,6 +924,7 @@ async fn test_field_mappings() {
                 description: "Service A".to_string(),
                 units: "2".to_string(),
                 unit_price: "50.00".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -1010,6 +1016,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
                 description: "Test item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -1128,6 +1135,7 @@ async fn test_finish_invoice_purchaserefund() {
                 description: "Refund item".to_string(),
                 units: "1".to_string(),
                 unit_price: "50".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -1232,6 +1240,7 @@ async fn test_session_survives_failed_finish() {
                 description: "Item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -1367,6 +1376,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
                 description: "Test item".to_string(),
                 units: "1".to_string(),
                 unit_price: "30,57".to_string(), // comma!
+                taxes: None,
                 vat_percent: Some("21".to_string()),
                 retention_percent: None,
                 discount: None,
@@ -1464,6 +1474,7 @@ async fn test_finish_invoice_verification_mismatch() {
                 description: "Real item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100.00".to_string(),
+                taxes: None,
                 vat_percent: Some("21".to_string()),
                 retention_percent: None,
                 discount: None,
@@ -2313,6 +2324,7 @@ async fn test_update_document_rejects_approved() {
                 description: "Updated item".to_string(),
                 units: "1".to_string(),
                 unit_price: "200".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -2407,6 +2419,7 @@ async fn test_update_document_success() {
                 description: "New item".to_string(),
                 units: "1".to_string(),
                 unit_price: "200".to_string(),
+                taxes: None,
                 vat_percent: Some("21".to_string()),
                 retention_percent: None,
                 discount: None,
@@ -2884,6 +2897,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
                 description: "Item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -2984,6 +2998,7 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
                 description: "SaaS License".to_string(),
                 units: "1".to_string(),
                 unit_price: "50".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -3069,6 +3084,7 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
                 description: "SaaS License".to_string(),
                 units: "1".to_string(),
                 unit_price: "50".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -3171,6 +3187,7 @@ async fn test_update_document_sends_exp_account_id() {
                 description: "New item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: None,
@@ -3185,6 +3202,206 @@ async fn test_update_document_sends_exp_account_id() {
     assert!(
         result.contains("\"updated\":true"),
         "should succeed with expAccountId in body: {result}"
+    );
+}
+
+// -- direct tax keys on LineItem --
+
+/// When LineItem.taxes is provided, those keys should be sent directly in the
+/// PUT body without percentage-based resolution.
+#[tokio::test]
+async fn test_update_document_with_direct_tax_keys() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // First GET: draft document
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-tax"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-tax",
+            "docNumber": "P-TAX",
+            "contact": "c1",
+            "date": 1700000000,
+            "status": 0,
+            "total": 100.0,
+            "products": [{"name": "Item", "price": 100.0, "units": 1, "taxes": ["p_iva_0"]}]
+        })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Taxes list — needed for validation
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"key": "p_iva_0", "name": "IVA 0%", "amount": "0", "scope": "purchases", "group": "iva", "type": "percentage"},
+            {"key": "p_iva_adqintrabs_0", "name": "Adq. Intracom. 0%", "amount": "0", "scope": "purchases", "group": "iva", "type": "percentage"}
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Verify the PUT body contains the direct tax keys
+    Mock::given(method("PUT"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-tax"))
+        .and(body_partial_json(json!({
+            "items": [{"taxes": ["p_iva_adqintrabs_0"]}]
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": 1,
+            "info": "Updated",
+            "id": "doc-tax"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Second GET: verification read-back
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-tax"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-tax",
+            "docNumber": "P-TAX",
+            "contact": "c1",
+            "date": 1700000000,
+            "status": 0,
+            "total": 100.0,
+            "products": [{"name": "Item", "price": 100.0, "units": 1, "taxes": ["p_iva_adqintrabs_0"]}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-tax".to_string(),
+            items: Some(vec![holded_mcp::tools::composite::LineItem {
+                description: "Item".to_string(),
+                units: "1".to_string(),
+                unit_price: "100".to_string(),
+                taxes: Some(vec!["p_iva_adqintrabs_0".to_string()]),
+                vat_percent: None,
+                retention_percent: None,
+                discount: None,
+            }]),
+            date: None,
+            notes: None,
+            expenses_account: None,
+        }))
+        .await;
+
+    assert!(
+        result.contains("\"updated\":true"),
+        "should succeed with direct tax keys: {result}"
+    );
+}
+
+/// Providing both taxes and vatPercent is ambiguous — should error.
+#[tokio::test]
+async fn test_update_document_rejects_taxes_and_vat_percent_together() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // GET: draft document
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-amb"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-amb",
+            "docNumber": "P-AMB",
+            "contact": "c1",
+            "date": 1700000000,
+            "status": 0,
+            "total": 100.0,
+            "products": [{"name": "Item", "price": 100.0, "units": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-amb".to_string(),
+            items: Some(vec![holded_mcp::tools::composite::LineItem {
+                description: "Item".to_string(),
+                units: "1".to_string(),
+                unit_price: "100".to_string(),
+                taxes: Some(vec!["p_iva_21".to_string()]),
+                vat_percent: Some("21".to_string()),
+                retention_percent: None,
+                discount: None,
+            }]),
+            date: None,
+            notes: None,
+            expenses_account: None,
+        }))
+        .await;
+
+    assert!(
+        result.contains("mutually exclusive") || result.contains("ambiguous"),
+        "should reject ambiguous taxes + vatPercent with clear message: {result}"
+    );
+}
+
+/// Unknown tax key should produce a helpful error.
+#[tokio::test]
+async fn test_update_document_rejects_unknown_tax_key() {
+    let server = mock_server().await;
+    let client = client_for_server(&server);
+    let mcp = HoldedMcp::new(client, None);
+
+    // GET: draft document
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/documents/purchase/doc-unk"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "doc-unk",
+            "docNumber": "P-UNK",
+            "contact": "c1",
+            "date": 1700000000,
+            "status": 0,
+            "total": 100.0,
+            "products": [{"name": "Item", "price": 100.0, "units": 1}]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    // Taxes list — does NOT contain the key we'll request
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"key": "p_iva_0", "name": "IVA 0%", "amount": "0", "scope": "purchases", "group": "iva", "type": "percentage"}
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = mcp
+        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
+            doc_type: "purchase".to_string(),
+            document_id: "doc-unk".to_string(),
+            items: Some(vec![holded_mcp::tools::composite::LineItem {
+                description: "Item".to_string(),
+                units: "1".to_string(),
+                unit_price: "100".to_string(),
+                taxes: Some(vec!["p_iva_nonexistent_99".to_string()]),
+                vat_percent: None,
+                retention_percent: None,
+                discount: None,
+            }]),
+            date: None,
+            notes: None,
+            expenses_account: None,
+        }))
+        .await;
+
+    assert!(
+        result.contains("Unknown tax key") && result.contains("p_iva_nonexistent_99"),
+        "should report unknown tax key: {result}"
     );
 }
 
@@ -3257,6 +3474,7 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
                 description: "Discounted Item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
+                taxes: None,
                 vat_percent: None,
                 retention_percent: None,
                 discount: Some("10".to_string()),
@@ -3500,6 +3718,7 @@ fn sample_finish_recreate_params(
             description: "Tax preparation".to_string(),
             units: "1".to_string(),
             unit_price: "2575".to_string(),
+            taxes: None,
             vat_percent: None,
             retention_percent: None,
             discount: None,
