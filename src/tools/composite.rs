@@ -139,13 +139,43 @@ pub struct FinishRecreateParams {
     pub total: Option<String>,
 }
 
+// -- Finish Sale Upload --
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FinishSaleUploadParams {
+    /// UUID from begin_invoice_upload
+    pub uuid: String,
+    /// Holded contact ID (customer). Must be resolved via list_contacts + create_contact first.
+    pub contact_id: String,
+    /// The invoice number from the originating platform. Will be set as the
+    /// Holded document number to preserve the original numbering.
+    pub invoice_num: String,
+    /// Invoice date in ISO format (YYYY-MM-DD)
+    pub date: String,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    /// Line items with description, units, unit_price, taxes (use s_* tax keys for sales), discount
+    pub items: Vec<LineItem>,
+    #[serde(default)]
+    pub numbering_series: Option<String>,
+    /// Invoice currency as lowercase ISO code (e.g. "eur", "usd").
+    pub currency: String,
+    /// Invoice face value total. Pass the total shown on the invoice
+    /// rather than computing it — avoids rounding discrepancies.
+    #[serde(default)]
+    pub total: Option<String>,
+}
+
 // -- Shared Document Creation --
 
 /// Common input for the shared create-verify-attach pipeline.
 pub(crate) struct DocumentCreationInput {
     pub doc_type: String,
     pub contact_id: String,
-    pub supplier_invoice_num: Option<String>,
+    pub invoice_num: Option<String>,
     pub date: String,
     pub due_date: Option<String>,
     pub notes: Option<String>,

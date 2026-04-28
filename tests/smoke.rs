@@ -32,8 +32,9 @@ async fn test_server_reports_tools() {
     assert!(names.contains(&"send_document"));
     assert!(names.contains(&"pay_document"));
     assert!(names.contains(&"generate_lsi"));
+    assert!(names.contains(&"finish_sale_upload"));
 
-    assert_eq!(tools.len(), 23, "Expected 23 tools, got: {:?}", names);
+    assert_eq!(tools.len(), 24, "Expected 24 tools, got: {:?}", names);
 
     for tool in &tools {
         let as_json = serde_json::to_value(tool).expect("tool should serialize to JSON");
@@ -126,7 +127,7 @@ async fn test_unknown_tool_returns_error() {
         .list_tools(None)
         .await
         .expect("server should still be alive after unknown tool error");
-    assert_eq!(tools.tools.len(), 23, "server should not crash after error");
+    assert_eq!(tools.tools.len(), 24, "server should not crash after error");
 
     running.cancel().await.ok();
 }

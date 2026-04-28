@@ -18,8 +18,8 @@ use crate::holded::types::{
     NewExpensesAccount, NewPayment, SendDocument, UpdateContact,
 };
 use crate::tools::composite::{
-    DocumentCreationInput, DocumentCreationResult, FinishInvoiceParams, PendingRecreate,
-    PendingUpload,
+    DocumentCreationInput, DocumentCreationResult, FinishInvoiceParams, FinishSaleUploadParams,
+    PendingRecreate, PendingUpload,
 };
 use crate::tools::escape_hatch::*;
 use crate::tools::utility::{CalculateParams, calculate};
@@ -171,7 +171,11 @@ impl HoldedMcp {
             .with_route((Self::get_exchange_rate_tool_attr(), Self::get_exchange_rate))
             .with_route((Self::begin_recreate_tool_attr(), Self::begin_recreate))
             .with_route((Self::finish_recreate_tool_attr(), Self::finish_recreate))
-            .with_route((Self::generate_lsi_tool_attr(), Self::generate_lsi));
+            .with_route((Self::generate_lsi_tool_attr(), Self::generate_lsi))
+            .with_route((
+                Self::finish_sale_upload_tool_attr(),
+                Self::finish_sale_upload,
+            ));
         Self {
             client,
             pending_uploads: Arc::new(Mutex::new(HashMap::new())),
@@ -494,7 +498,7 @@ impl HoldedMcp {
         let input = DocumentCreationInput {
             doc_type: params.doc_type.clone(),
             contact_id: params.contact_id.clone(),
-            supplier_invoice_num: Some(params.supplier_invoice_num.clone()),
+            invoice_num: Some(params.supplier_invoice_num.clone()),
             date: params.date.clone(),
             due_date: params.due_date.clone(),
             notes: params.notes.clone(),
@@ -518,6 +522,91 @@ impl HoldedMcp {
             "contact_id": creation.contact_id,
             "total": creation.total,
             "email_sent": null,
+            "warnings": creation.warnings,
+        });
+        if let Some(rate) = creation.currency_change {
+            result["currency_change"] = serde_json::json!(rate);
+        }
+        Ok(result.to_string())
+    }
+
+    #[tool(
+        name = "finish_sale_upload",
+        description = "Complete sale invoice upload with extracted data. Call begin_invoice_upload first to upload the PDF, then call this tool with the returned UUID.\n\nCreates a sale invoice (docType 'invoice') in Holded, preserving the original invoice number from the source platform.\n\nAll decimal fields use dot separator (1234.56). Use s_* tax keys for sales taxes (e.g. s_iva_21). Non-EUR currency is auto-converted using the historical exchange rate for the invoice date.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/invoice/{doc_id}/edit"
+    )]
+    pub async fn finish_sale_upload(
+        &self,
+        Parameters(params): Parameters<FinishSaleUploadParams>,
+    ) -> String {
+        // MCP wrapper: retrieve session from HashMap, call core, cleanup on success
+        let uuid = match uuid::Uuid::parse_str(&params.uuid) {
+            Ok(u) => u,
+            Err(e) => {
+                return serde_json::json!({ "error": format!("Invalid UUID: {}", e) }).to_string();
+            }
+        };
+
+        let upload = {
+            let mut uploads = self.pending_uploads.lock().unwrap();
+            match uploads.remove(&uuid) {
+                Some(u) => u,
+                None => {
+                    return serde_json::json!({ "error": "Upload session not found or expired. Call begin_invoice_upload again." }).to_string();
+                }
+            }
+        };
+
+        let pdf_bytes = upload.pdf_bytes;
+        let filename = upload.filename;
+
+        match self
+            .finish_sale_upload_impl(&params, pdf_bytes.clone(), filename.clone())
+            .await
+        {
+            Ok(s) => s,
+            Err(e) => {
+                // Re-insert session on failure for retry
+                self.insert_pending_upload_sync(uuid, pdf_bytes, filename);
+                serde_json::json!({ "error": e }).to_string()
+            }
+        }
+    }
+
+    /// Core logic for finish_sale_upload: creates a sale invoice in Holded.
+    async fn finish_sale_upload_impl(
+        &self,
+        params: &FinishSaleUploadParams,
+        pdf_bytes: Vec<u8>,
+        filename: String,
+    ) -> Result<String, String> {
+        let doc_type = "invoice";
+
+        // Build shared input
+        let input = DocumentCreationInput {
+            doc_type: doc_type.to_string(),
+            contact_id: params.contact_id.clone(),
+            invoice_num: Some(params.invoice_num.clone()),
+            date: params.date.clone(),
+            due_date: params.due_date.clone(),
+            notes: params.notes.clone(),
+            items: params.items.clone(),
+            expenses_account: None,
+            numbering_series: params.numbering_series.clone(),
+            currency: params.currency.clone(),
+            total: params.total.clone(),
+            pdf_bytes,
+            filename,
+        };
+
+        // Run shared pipeline: create → verify → attach
+        let creation = self.create_verify_attach_document(&input).await?;
+
+        // Build response
+        let mut result = serde_json::json!({
+            "doc_id": creation.doc_id,
+            "invoice_num": creation.invoice_num,
+            "contact_id": creation.contact_id,
+            "total": creation.total,
             "warnings": creation.warnings,
         });
         if let Some(rate) = creation.currency_change {
@@ -767,7 +856,7 @@ impl HoldedMcp {
         let input = DocumentCreationInput {
             doc_type: params.doc_type.clone(),
             contact_id: params.contact_id.clone(),
-            supplier_invoice_num: params.supplier_invoice_num.clone(),
+            invoice_num: params.supplier_invoice_num.clone(),
             date: params.date.clone(),
             due_date: params.due_date.clone(),
             notes: params.notes.clone(),
@@ -867,7 +956,7 @@ impl HoldedMcp {
             .as_ref()
             .and_then(|d| IsoDate::parse(d).ok().map(|d| d.to_timestamp()));
 
-        let invoice_num = input.supplier_invoice_num.clone();
+        let invoice_num = input.invoice_num.clone();
 
         // Resolve exchange rate for non-EUR currencies
         let currency_upper = input.currency.to_uppercase();
