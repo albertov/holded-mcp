@@ -96,7 +96,7 @@ pub struct BeginRecreateParams {
 pub struct UpdateDocumentParams {
     pub doc_type: String,
     pub document_id: String,
-    /// Updated line items. Same format as finish_invoice_upload.
+    /// Updated line items. Same format as finish_purchase_upload.
     #[serde(default)]
     pub items: Option<Vec<LineItem>>,
     /// ISO date string (YYYY-MM-DD)

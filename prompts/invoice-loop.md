@@ -59,7 +59,7 @@ From the document images, identify and extract (adapt to document type — not a
    - Company/institution name (for contact lookup)
    - Tax ID (NIF/CIF/VAT number) (for contact lookup)
    - For invoices: the SELLER/SUPPLIER. For SS notices: TGSS. For tax notices: AEAT. For bank charges: the bank.
-   - **Note:** These are used to look up the contact via `list_contacts`, not passed to `finish_invoice_upload` directly.
+   - **Note:** These are used to look up the contact via `list_contacts`, not passed to `finish_purchase_upload` directly.
 
 2. **Document metadata:**
    - Reference number -> `supplierInvoiceNum` (MANDATORY — see extraction rules for what to use per document type)
@@ -114,7 +114,7 @@ After quick-scanning the issuer's name and NIF from the document, **immediately 
 
 1. Call `list_contacts(nif="<issuer NIF>", name="<issuer name>")` — this fuzzy-matches by NIF (Levenshtein ≥ 0.80) and name (Jaro-Winkler/Sørensen-Dice ≥ 0.85).
 2. If a match is found:
-   - Note the `contactId` — you'll pass it to `finish_invoice_upload`.
+   - Note the `contactId` — you'll pass it to `finish_purchase_upload`.
    - **Read the contact's notes.** Notes with `color: "warning"` contain vendor-specific processing instructions (e.g., "Always use expense account 'Marketing'", "This vendor uses reverse charge"). Follow these instructions during extraction.
    - Notes with other colors are regular CRM notes — ignore them during processing.
 3. If no match is found:
@@ -146,9 +146,9 @@ Do NOT guess or invent account names — always consult the list and pick from w
 
 ### Phase 2: Create Document
 
-Call `finish_invoice_upload` with the extracted data and the `contactId` resolved during the Contact Lookup step:
+Call `finish_purchase_upload` with the extracted data and the `contactId` resolved during the Contact Lookup step:
 ```
-finish_invoice_upload({
+finish_purchase_upload({
   "uuid": "<uuid from phase 1>",
   "docType": "purchase",
   "contactId": "<contactId from list_contacts or create_contact>",

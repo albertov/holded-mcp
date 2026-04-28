@@ -164,7 +164,7 @@ async fn run_cli(server: holded_mcp::server::HoldedMcp, command: Command) {
                 }
             };
             match server
-                .finish_invoice_upload_impl(&p, session.pdf_bytes, session.filename)
+                .finish_purchase_upload_impl(&p, session.pdf_bytes, session.filename)
                 .await
             {
                 Ok(s) => {

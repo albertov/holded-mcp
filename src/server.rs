@@ -139,8 +139,8 @@ impl HoldedMcp {
                 Self::begin_invoice_upload,
             ))
             .with_route((
-                Self::finish_invoice_upload_tool_attr(),
-                Self::finish_invoice_upload,
+                Self::finish_purchase_upload_tool_attr(),
+                Self::finish_purchase_upload,
             ))
             .with_route((Self::calculate_tool_attr(), Self::calculate))
             .with_route((Self::list_contacts_tool_attr(), Self::list_contacts))
@@ -430,10 +430,10 @@ impl HoldedMcp {
     }
 
     #[tool(
-        name = "finish_invoice_upload",
+        name = "finish_purchase_upload",
         description = "Complete purchase invoice upload with extracted data. docType must be 'purchase' (purchase invoice from a supplier) or 'purchaserefund' (refund/credit from a supplier). Sales-side document types are not supported.\n\nAll decimal fields use dot separator (1234.56). Non-EUR currency is auto-converted using the historical exchange rate for the invoice date.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}"
     )]
-    pub async fn finish_invoice_upload(
+    pub async fn finish_purchase_upload(
         &self,
         Parameters(params): Parameters<FinishInvoiceParams>,
     ) -> String {
@@ -459,7 +459,7 @@ impl HoldedMcp {
         let filename = upload.filename;
 
         match self
-            .finish_invoice_upload_impl(&params, pdf_bytes.clone(), filename.clone())
+            .finish_purchase_upload_impl(&params, pdf_bytes.clone(), filename.clone())
             .await
         {
             Ok(s) => s,
@@ -471,8 +471,8 @@ impl HoldedMcp {
         }
     }
 
-    /// Core logic for finish_invoice_upload: accepts session data as parameters.
-    pub async fn finish_invoice_upload_impl(
+    /// Core logic for finish_purchase_upload: accepts session data as parameters.
+    pub async fn finish_purchase_upload_impl(
         &self,
         params: &FinishInvoiceParams,
         pdf_bytes: Vec<u8>,
@@ -765,7 +765,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "finish_recreate",
-        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_invoice_upload plus old_document_id and old_document_deleted fields.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}"
+        description = "Complete draft document recreation. Provide corrected data extracted ONLY from the PDF images returned by begin_recreate.\n\n⛔ NEVER use data from get_document — those return the old WRONG values. Every field you pass here must come from your reading of the PDF images.\n\nCreates a new document with the corrected data, attaches the original PDF, verifies the result, then deletes the old document. Returns the same data as finish_purchase_upload plus old_document_id and old_document_deleted fields.\n\nUI links for the returned doc_id and contact_id:\n- Contact: https://app.holded.com/contacts/{contact_id}\n- Document: https://app.holded.com/doc/purchase/{doc_id}/edit\n- Document: https://app.holded.com/expenses#open:purchase-{doc_id}"
     )]
     pub async fn finish_recreate(
         &self,
@@ -910,7 +910,7 @@ impl HoldedMcp {
 
     /// Shared pipeline: resolve contact → resolve items → build doc → create → verify → attach PDF.
     ///
-    /// Used by both `finish_invoice_upload` and `finish_recreate`. Does NOT handle
+    /// Used by both `finish_purchase_upload` and `finish_recreate`. Does NOT handle
     /// email sending or old-document deletion — callers add those steps themselves.
     async fn create_verify_attach_document(
         &self,
@@ -2522,7 +2522,7 @@ mod tests {
     #[test]
     fn test_tool_attr_methods_do_not_panic() {
         let _ = HoldedMcp::begin_invoice_upload_tool_attr();
-        let _ = HoldedMcp::finish_invoice_upload_tool_attr();
+        let _ = HoldedMcp::finish_purchase_upload_tool_attr();
         let _ = HoldedMcp::calculate_tool_attr();
         let _ = HoldedMcp::list_contacts_tool_attr();
         let _ = HoldedMcp::get_contact_tool_attr();

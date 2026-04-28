@@ -304,9 +304,9 @@ async fn test_begin_invoice_upload_multi_page_pdf() {
     assert_begin_upload_result(result, 2);
 }
 
-// -- finish_invoice_upload tests --
+// -- finish_purchase_upload tests --
 
-// 15.7: Test finish_invoice_upload with existing contact
+// 15.7: Test finish_purchase_upload with existing contact
 #[tokio::test]
 async fn test_finish_invoice_existing_contact() {
     let server = mock_server().await;
@@ -362,7 +362,7 @@ async fn test_finish_invoice_existing_contact() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -390,7 +390,7 @@ async fn test_finish_invoice_existing_contact() {
     assert!(result.contains("doc123") || result.contains("P-0001"));
 }
 
-// 15.8: Test finish_invoice_upload with new contact
+// 15.8: Test finish_purchase_upload with new contact
 #[tokio::test]
 async fn test_finish_invoice_new_contact() {
     let server = mock_server().await;
@@ -446,7 +446,7 @@ async fn test_finish_invoice_new_contact() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -474,7 +474,7 @@ async fn test_finish_invoice_new_contact() {
     assert!(result.contains("doc456") || result.contains("P-0002"));
 }
 
-// 15.8b: Test finish_invoice_upload sends contactId directly (no contactCode/contactName)
+// 15.8b: Test finish_purchase_upload sends contactId directly (no contactCode/contactName)
 #[tokio::test]
 async fn test_finish_invoice_sends_contact_id_directly() {
     let server = mock_server().await;
@@ -533,7 +533,7 @@ async fn test_finish_invoice_sends_contact_id_directly() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -564,7 +564,7 @@ async fn test_finish_invoice_sends_contact_id_directly() {
     );
 }
 
-// 15.9: Test finish_invoice_upload partial failure
+// 15.9: Test finish_purchase_upload partial failure
 #[tokio::test]
 async fn test_finish_invoice_partial_failure() {
     let server = mock_server().await;
@@ -620,7 +620,7 @@ async fn test_finish_invoice_partial_failure() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -648,7 +648,7 @@ async fn test_finish_invoice_partial_failure() {
     assert!(result.contains("error") || result.contains("doc-err"));
 }
 
-// 15.10: Test finish_invoice_upload with numbering series
+// 15.10: Test finish_purchase_upload with numbering series
 #[tokio::test]
 async fn test_finish_invoice_numbering_series() {
     let server = mock_server().await;
@@ -720,7 +720,7 @@ async fn test_finish_invoice_numbering_series() {
         .await;
 
     let _ = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -746,7 +746,7 @@ async fn test_finish_invoice_numbering_series() {
         .await;
 }
 
-// 15.11: Test finish_invoice_upload rejects sales invoice docType
+// 15.11: Test finish_purchase_upload rejects sales invoice docType
 #[tokio::test]
 async fn test_finish_invoice_rejects_sales_doc_type() {
     let client = HoldedClient::new("test".to_string());
@@ -756,7 +756,7 @@ async fn test_finish_invoice_rejects_sales_doc_type() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "invoice".to_string(),
@@ -924,7 +924,7 @@ async fn test_field_mappings() {
         .await;
 
     let _ = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -950,7 +950,7 @@ async fn test_field_mappings() {
         .await;
 }
 
-// 15.18: Test finish_invoice_upload rejects creditnote docType
+// 15.18: Test finish_purchase_upload rejects creditnote docType
 #[tokio::test]
 async fn test_finish_invoice_rejects_creditnote() {
     let client = HoldedClient::new("test".to_string());
@@ -960,7 +960,7 @@ async fn test_finish_invoice_rejects_creditnote() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "creditnote".to_string(),
@@ -1018,7 +1018,7 @@ async fn test_finish_invoice_invalid_numbering_series() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -1056,7 +1056,7 @@ async fn test_send_email_purchase_error() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -1139,7 +1139,7 @@ async fn test_finish_invoice_purchaserefund() {
         .await;
 
     let _ = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchaserefund".to_string(),
@@ -1165,7 +1165,7 @@ async fn test_finish_invoice_purchaserefund() {
         .await;
 }
 
-// 15.22: Test finish_invoice_upload rejects estimate docType
+// 15.22: Test finish_purchase_upload rejects estimate docType
 #[tokio::test]
 async fn test_finish_invoice_rejects_estimate() {
     let client = HoldedClient::new("test".to_string());
@@ -1175,7 +1175,7 @@ async fn test_finish_invoice_rejects_estimate() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "estimate".to_string(),
@@ -1200,7 +1200,7 @@ async fn test_finish_invoice_rejects_estimate() {
     );
 }
 
-// 15.23: Test finish_invoice_upload rejects receiptnote docType
+// 15.23: Test finish_purchase_upload rejects receiptnote docType
 #[tokio::test]
 async fn test_finish_invoice_rejects_receiptnote() {
     let client = HoldedClient::new("test".to_string());
@@ -1210,7 +1210,7 @@ async fn test_finish_invoice_rejects_receiptnote() {
     mcp.insert_pending_upload_sync(uuid, sample_pdf_bytes(), "test.pdf".to_string());
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "receiptnote".to_string(),
@@ -1235,7 +1235,7 @@ async fn test_finish_invoice_rejects_receiptnote() {
     );
 }
 
-// 15.24: Session survives failed finish_invoice_upload (can retry)
+// 15.24: Session survives failed finish_purchase_upload (can retry)
 #[tokio::test]
 async fn test_session_survives_failed_finish() {
     let server = mock_server().await;
@@ -1248,7 +1248,7 @@ async fn test_session_survives_failed_finish() {
     // No taxes mock — finish will fail when trying to list taxes (404)
     // This tests that the session survives a failed finish attempt
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -1284,7 +1284,7 @@ async fn test_session_survives_failed_finish() {
     // Session should still exist for retry
     assert!(
         mcp.has_pending_upload(&uuid),
-        "session should survive a failed finish_invoice_upload"
+        "session should survive a failed finish_purchase_upload"
     );
 }
 
@@ -1384,7 +1384,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -1482,7 +1482,7 @@ async fn test_finish_invoice_verification_mismatch() {
     // No attach mock — verification should fail before reaching it
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -2953,7 +2953,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -2985,7 +2985,7 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
     );
 }
 
-// -- expense account on finish_invoice_upload --
+// -- expense account on finish_purchase_upload --
 
 #[tokio::test]
 async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
@@ -3054,7 +3054,7 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -3140,7 +3140,7 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),
@@ -3482,7 +3482,7 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
         .await;
 
     let result = mcp
-        .finish_invoice_upload(Parameters(
+        .finish_purchase_upload(Parameters(
             holded_mcp::tools::composite::FinishInvoiceParams {
                 uuid: uuid.to_string(),
                 doc_type: "purchase".to_string(),

@@ -24,7 +24,7 @@ async fn test_server_reports_tools() {
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
 
     assert!(names.contains(&"begin_invoice_upload"));
-    assert!(names.contains(&"finish_invoice_upload"));
+    assert!(names.contains(&"finish_purchase_upload"));
     assert!(names.contains(&"calculate"));
     assert!(names.contains(&"list_contacts"));
     assert!(names.contains(&"update_contact"));
