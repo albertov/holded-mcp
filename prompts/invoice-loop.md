@@ -70,8 +70,7 @@ From the document images, identify and extract (adapt to document type — not a
    - Description -> `description`
    - Quantity -> `units` (default `"1"` if not applicable)
    - Unit price (before taxes) -> `unitPrice`
-   - VAT/IVA percentage -> `vatPercent` (omit if no VAT applies, e.g., social security, bank charges)
-   - Retention/IRPF percentage -> `retentionPercent`
+   - Tax keys -> `taxes` (direct keys, e.g. `["p_iva_21"]`; omit if no VAT applies, e.g., social security, bank charges). Use `list_taxes` to discover available keys.
    - Discount percentage -> `discount`
 
 4. **Document total** as printed -> `total`
@@ -94,12 +93,11 @@ From the document images, identify and extract (adapt to document type — not a
 - **NIF is the ISSUER's tax ID.** If the document shows two tax IDs, pick the issuer's. For invoices: the seller is at the TOP or labelled "emisor"/"proveedor"/"from"; the buyer is "cliente"/"destinatario"/"to"/"bill to". For government documents, the issuer's NIF is usually in the header.
 - **EU commercial entities MUST have a VAT number.** Check header, footer, sidebar, and fine print. Government bodies also have NIFs — look for them.
 - **Non-EU sellers need a dummy NIF.** Generate one in the format `B000000XX` (the first 5 digits after `B` must be `0`, XX is sequential). Use `list_contacts` to check existing dummy NIFs and pick the next number (e.g., if `B00000003` exists, use `B00000004`).
-- **Taxes are fields, NOT line items.** If the document lists "I.V.A. 21%" as a separate line, do NOT create a line item for it. Put `21` in `vatPercent` on the corresponding product item. Same for retention — put it in `retentionPercent`. Note: many expense documents (social security, bank charges, government fees) have NO VAT — simply omit `vatPercent` in those cases.
+- **Taxes are fields, NOT line items.** If the document lists "I.V.A. 21%" as a separate line, do NOT create a line item for it. Put `taxes: ["p_iva_21"]` on the corresponding product line item. Same for retention — add the retention key to the `taxes` array (e.g. `["p_iva_21", "p_irpf_15"]`). Many expense documents (social security, bank charges, government fees) have NO VAT — simply omit `taxes` in those cases. Use `list_taxes` to discover available keys.
 - **Reverse charge (ISP) requires TWO actions.** Some EU invoices don't charge VAT due to reverse charge / inversión sujeto pasivo (common on intra-EU services). You must do BOTH:
-  1. Pass `vatPercent: "p_iva_invsuj"` on every line item — this is a composite tax key that self-assesses VAT on both sides. Do NOT pass `"0"` or omit the field.
+  1. Pass `taxes: ["p_iva_adqintrabs_0"]` on every line item — this tax key handles intra-EU acquisition with 0% VAT self-assessment. Do NOT omit the field or use a generic 0% key.
   2. Set the supplier's `taxOperation` to `"intra"` via `update_contact`.
   Signs of reverse charge: "Inversión sujeto pasivo", "Reverse charge", "Art. 196 Directive 2006/112/EC", "Exento de IVA", or an EU invoice with no VAT charged.
-  Note: `vatPercent` accepts either a percentage (e.g., `"21"`) or a direct tax key (e.g., `"p_iva_invsuj"`). Use `list_taxes` to discover available keys.
 - **Convert comma decimals to dots.** Write `1234.56` not `1234,56`.
 
 #### Special-Case NIFs
@@ -163,8 +161,7 @@ finish_invoice_upload({
       "description": "Consulting services - March 2026",
       "units": "1",
       "unitPrice": "100.50",
-      "vatPercent": "21",
-      "retentionPercent": "15"
+      "taxes": ["p_iva_21", "p_irpf_15"]
     }
   ],
   "expensesAccount": "Services",
@@ -189,8 +186,7 @@ Use `docType` `"purchase"` for all expense documents (invoices, receipts, social
 - `items[].description`: Line item description as shown on the document.
 - `items[].units`: Quantity as decimal string (e.g., `"1"`, `"1.5"`).
 - `items[].unitPrice`: Price per unit as decimal string (e.g., `"1234.56"`). Pre-tax, pre-discount.
-- `items[].vatPercent`: VAT/IVA percentage (e.g., `"21"`) or a direct tax key (e.g., `"p_iva_invsuj"` for reverse charge). The server resolves percentages to the correct tax key automatically.
-- `items[].retentionPercent`: Retention/IRPF percentage (e.g., `"15"`). The server resolves this to the correct tax key.
+- `items[].taxes`: Array of tax keys to apply (e.g., `["p_iva_21"]`, `["p_iva_21", "p_irpf_15"]`, `["p_iva_adqintrabs_0"]`). Use `list_taxes` to discover available keys. Omit if no taxes apply.
 - `items[].discount`: Discount percentage (e.g., `"10"`).
 - `expensesAccount`: Name or number of the expense account (e.g., `"Services"` or `"629"`).
 - `currency`: **Required.** Lowercase ISO code — `"eur"`, `"usd"`, etc. Always specify the document's currency.
@@ -227,8 +223,8 @@ Do NOT compute VAT, discount, or retention amounts manually — the server appli
 - **Missing NIF**: Check the special-case table above first. Then use `list_contacts` to search by name. For non-EU suppliers, generate a dummy NIF (`B000000XX`) — see extraction rules above.
 - **Multi-page documents**: Examine ALL pages returned by `begin_invoice_upload`. NIFs and addresses often appear on page 2+ or in footers.
 - **Ambiguous contacts**: Use `list_contacts` with `nif` and/or `name` to investigate. If no match, create the contact with `create_contact`.
-- **Tax percentages**: If unsure which tax keys exist, use `list_taxes` to verify available tax keys before submission. The server will reject unmatched percentages with a clear error.
-- **Reverse charge / Inversión sujeto pasivo**: For intra-EU invoices with no VAT charged, you MUST do both: (1) pass `vatPercent: "p_iva_invsuj"` on every line item (this composite tax key handles the self-assessment on both sides), and (2) set the supplier's `taxOperation` to `"intra"` via `update_contact`. Valid `taxOperation` values: `general`, `intra`, `impexp`, `nosujeto`, `receq`, `exento`.
+- **Tax keys**: If unsure which tax keys exist, use `list_taxes` to discover available keys before submission. The server validates all keys and rejects unknown ones with a clear error.
+- **Reverse charge / Inversión sujeto pasivo**: For intra-EU invoices with no VAT charged, you MUST do both: (1) pass `taxes: ["p_iva_adqintrabs_0"]` on every line item (this key handles intra-EU acquisition with 0% VAT self-assessment), and (2) set the supplier's `taxOperation` to `"intra"` via `update_contact`. Valid `taxOperation` values: `general`, `intra`, `impexp`, `nosujeto`, `receq`, `exento`.
 - **Multi-currency**: Set `currency` to the document's currency (e.g., `"usd"`). The server automatically fetches the historical exchange rate for the document date and passes it to Holded as `currencyChange`. The rate is included in the creation result.
 
 ## Document-Type-Specific Hints
@@ -246,7 +242,7 @@ Do NOT compute VAT, discount, or retention amounts manually — the server appli
 - Reference number: Use the liquidation number ("Nº Liquidación") or the contribution period (e.g., "03/2026").
 - Date: The liquidation or payment date.
 - Line items: Typically one or two lines — employer contribution ("Cuota patronal") and/or worker contribution ("Cuota obrero"). Use `units: "1"`.
-- VAT: None — social security contributions are NOT subject to VAT. Omit `vatPercent`.
+- VAT: None — social security contributions are NOT subject to VAT. Omit `taxes`.
 - Expense account: Use `Seguridad Social a cargo de la empresa` (account 64200000) for employer social security contributions.
 
 ### Bank Extracts / Statements
@@ -262,7 +258,7 @@ Do NOT compute VAT, discount, or retention amounts manually — the server appli
 
 - Contact: The issuing tax authority (AEAT NIF: `Q2826000H`, or the local authority).
 - Reference number: Assessment number, modelo number + period, or payment reference.
-- VAT: Tax payments are NOT subject to additional VAT. Omit `vatPercent`.
+- VAT: Tax payments are NOT subject to additional VAT. Omit `taxes`.
 - Expense account: Prefer `Tributos` or the specific tax account.
 
 ## Completion Checklist

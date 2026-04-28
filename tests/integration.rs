@@ -371,8 +371,6 @@ async fn test_finish_invoice_existing_contact() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -455,8 +453,6 @@ async fn test_finish_invoice_new_contact() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -542,8 +538,6 @@ async fn test_finish_invoice_sends_contact_id_directly() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -629,8 +623,6 @@ async fn test_finish_invoice_partial_failure() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -729,8 +721,6 @@ async fn test_finish_invoice_numbering_series() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -925,8 +915,6 @@ async fn test_field_mappings() {
                 units: "2".to_string(),
                 unit_price: "50.00".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -1017,8 +1005,6 @@ async fn test_finish_invoice_invalid_numbering_series() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -1136,8 +1122,6 @@ async fn test_finish_invoice_purchaserefund() {
                 units: "1".to_string(),
                 unit_price: "50".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -1241,8 +1225,6 @@ async fn test_session_survives_failed_finish() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -1376,9 +1358,7 @@ async fn test_finish_invoice_comma_decimal_normalization() {
                 description: "Test item".to_string(),
                 units: "1".to_string(),
                 unit_price: "30,57".to_string(), // comma!
-                taxes: None,
-                vat_percent: Some("21".to_string()),
-                retention_percent: None,
+                taxes: Some(vec!["p_iva_21".to_string()]),
                 discount: None,
             }],
             expenses_account: None,
@@ -1474,9 +1454,7 @@ async fn test_finish_invoice_verification_mismatch() {
                 description: "Real item".to_string(),
                 units: "1".to_string(),
                 unit_price: "100.00".to_string(),
-                taxes: None,
-                vat_percent: Some("21".to_string()),
-                retention_percent: None,
+                taxes: Some(vec!["p_iva_21".to_string()]),
                 discount: None,
             }],
             expenses_account: None,
@@ -2325,8 +2303,6 @@ async fn test_update_document_rejects_approved() {
                 units: "1".to_string(),
                 unit_price: "200".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }]),
             date: None,
@@ -2419,9 +2395,7 @@ async fn test_update_document_success() {
                 description: "New item".to_string(),
                 units: "1".to_string(),
                 unit_price: "200".to_string(),
-                taxes: None,
-                vat_percent: Some("21".to_string()),
-                retention_percent: None,
+                taxes: Some(vec!["p_iva_21".to_string()]),
                 discount: None,
             }]),
             date: None,
@@ -2898,8 +2872,6 @@ async fn test_finish_invoice_always_sends_apply_contact_defaults_false() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: None,
@@ -2999,8 +2971,6 @@ async fn test_finish_invoice_with_expense_account_sets_accounting_account_id() {
                 units: "1".to_string(),
                 unit_price: "50".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: Some("Software".to_string()),
@@ -3085,8 +3055,6 @@ async fn test_finish_invoice_expense_account_verification_mismatch() {
                 units: "1".to_string(),
                 unit_price: "50".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }],
             expenses_account: Some("Software".to_string()),
@@ -3188,8 +3156,6 @@ async fn test_update_document_sends_exp_account_id() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }]),
             date: None,
@@ -3283,8 +3249,6 @@ async fn test_update_document_with_direct_tax_keys() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: Some(vec!["p_iva_adqintrabs_0".to_string()]),
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }]),
             date: None,
@@ -3296,64 +3260,6 @@ async fn test_update_document_with_direct_tax_keys() {
     assert!(
         result.contains("\"updated\":true"),
         "should succeed with direct tax keys: {result}"
-    );
-}
-
-/// Providing both taxes and vatPercent is ambiguous — should error.
-#[tokio::test]
-async fn test_update_document_rejects_taxes_and_vat_percent_together() {
-    let server = mock_server().await;
-    let client = client_for_server(&server);
-    let mcp = HoldedMcp::new(client, None);
-
-    // GET: draft document
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/documents/purchase/doc-amb"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "doc-amb",
-            "docNumber": "P-AMB",
-            "contact": "c1",
-            "date": 1700000000,
-            "status": 0,
-            "total": 100.0,
-            "products": [{"name": "Item", "price": 100.0, "units": 1}]
-        })))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    // Taxes list — resolve_line_items fetches this before per-item checks
-    Mock::given(method("GET"))
-        .and(path("/api/invoicing/v1/taxes"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-            {"key": "p_iva_21", "name": "IVA 21%", "amount": "21", "scope": "purchases", "group": "iva", "type": "percentage"}
-        ])))
-        .expect(1)
-        .mount(&server)
-        .await;
-
-    let result = mcp
-        .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
-            doc_type: "purchase".to_string(),
-            document_id: "doc-amb".to_string(),
-            items: Some(vec![holded_mcp::tools::composite::LineItem {
-                description: "Item".to_string(),
-                units: "1".to_string(),
-                unit_price: "100".to_string(),
-                taxes: Some(vec!["p_iva_21".to_string()]),
-                vat_percent: Some("21".to_string()),
-                retention_percent: None,
-                discount: None,
-            }]),
-            date: None,
-            notes: None,
-            expenses_account: None,
-        }))
-        .await;
-
-    assert!(
-        result.contains("mutually exclusive") || result.contains("ambiguous"),
-        "should reject ambiguous taxes + vatPercent with clear message: {result}"
     );
 }
 
@@ -3399,8 +3305,6 @@ async fn test_update_document_rejects_unknown_tax_key() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: Some(vec!["p_iva_nonexistent_99".to_string()]),
-                vat_percent: None,
-                retention_percent: None,
                 discount: None,
             }]),
             date: None,
@@ -3485,8 +3389,6 @@ async fn test_finish_invoice_discount_uses_correct_field_name() {
                 units: "1".to_string(),
                 unit_price: "100".to_string(),
                 taxes: None,
-                vat_percent: None,
-                retention_percent: None,
                 discount: Some("10".to_string()),
             }],
             expenses_account: None,
@@ -3729,8 +3631,6 @@ fn sample_finish_recreate_params(
             units: "1".to_string(),
             unit_price: "2575".to_string(),
             taxes: None,
-            vat_percent: None,
-            retention_percent: None,
             discount: None,
         }],
         expenses_account: None,

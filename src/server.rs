@@ -15,7 +15,7 @@ use crate::date::IsoDate;
 use crate::holded::client::HoldedClient;
 use crate::holded::types::{
     BillAddressCreate, NewContact, NewContactDefaults, NewDocument, NewDocumentItem,
-    NewExpensesAccount, NewPayment, SendDocument, Tax, UpdateContact,
+    NewExpensesAccount, NewPayment, SendDocument, UpdateContact,
 };
 use crate::tools::composite::{
     DocumentCreationInput, DocumentCreationResult, FinishInvoiceParams, PendingRecreate,
@@ -820,7 +820,6 @@ impl HoldedMcp {
         // Resolve taxes, normalize item decimals, build line items
         let (items, item_warnings, resolved_exp_account_id) = resolve_line_items(
             &self.client,
-            &input.doc_type,
             &input.items,
             &input.expenses_account,
         )
@@ -1596,7 +1595,7 @@ impl HoldedMcp {
 
     #[tool(
         name = "update_document",
-        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Cannot change currency, exchange rate, or contact — use begin_recreate/finish_recreate to correct those fields on draft documents.\n\nLine items accept a `taxes` field with direct tax keys (e.g. `[\"p_iva_adqintrabs_0\"]`) — use this to fix tax codes without recreating the document. Mutually exclusive with `vatPercent`/`retentionPercent`. Call `list_taxes` to discover available keys.",
+        description = "Update an existing document's items, date, or notes. ONLY works on un-approved (draft) documents. Cannot change currency, exchange rate, or contact — use begin_recreate/finish_recreate to correct those fields on draft documents.\n\nLine items accept a `taxes` field with direct tax keys (e.g. `[\"p_iva_adqintrabs_0\"]`) — use this to fix tax codes without recreating the document. Call `list_taxes` to discover available keys.",
     )]
     pub async fn update_document(
         &self,
@@ -1639,7 +1638,6 @@ impl HoldedMcp {
         let items = if let Some(ref line_items) = params.items {
             let (resolved, item_warnings, _) = resolve_line_items(
                 &self.client,
-                &params.doc_type,
                 line_items,
                 &params.expenses_account,
             )
@@ -1998,7 +1996,6 @@ fn fuzzy_filter_contacts(
 /// Returns `(items, warnings, resolved_expense_account_id)`.
 async fn resolve_line_items(
     client: &HoldedClient,
-    doc_type: &str,
     items: &[crate::tools::composite::LineItem],
     expenses_account: &Option<String>,
 ) -> Result<(Vec<NewDocumentItem>, Vec<String>, Option<String>), String> {
@@ -2006,12 +2003,6 @@ async fn resolve_line_items(
         .list_taxes()
         .await
         .map_err(|e| format!("Failed to list taxes: {}", e))?;
-
-    let scope = if is_purchase_side(doc_type) {
-        "purchases"
-    } else {
-        "sales"
-    };
 
     let accounting_account_id = if let Some(account) = expenses_account {
         resolve_expenses_account(client, account).await?
@@ -2057,48 +2048,8 @@ async fn resolve_line_items(
             norm
         });
 
-        // Normalize vat_percent before tax key resolution
-        let vat_percent = item.vat_percent.as_ref().map(|v| {
-            let (norm, modified) = normalize_decimal(v);
-            if modified {
-                warnings.push(format!(
-                    "Item {}: normalized vatPercent decimal separator: '{}' → '{}'",
-                    i + 1,
-                    v,
-                    norm
-                ));
-            }
-            norm
-        });
-
-        let retention_percent = item.retention_percent.as_ref().map(|r| {
-            let (norm, modified) = normalize_decimal(r);
-            if modified {
-                warnings.push(format!(
-                    "Item {}: normalized retentionPercent decimal separator: '{}' → '{}'",
-                    i + 1,
-                    r,
-                    norm
-                ));
-            }
-            norm
-        });
-
-        // Resolve tax keys: direct keys take precedence, but are mutually
-        // exclusive with the percentage-based vatPercent/retentionPercent path.
-        let has_direct_taxes = item.taxes.as_ref().is_some_and(|t| !t.is_empty());
-        let has_percent_taxes = vat_percent.is_some() || retention_percent.is_some();
-
-        if has_direct_taxes && has_percent_taxes {
-            return Err(format!(
-                "Item {}: taxes and vatPercent/retentionPercent are mutually exclusive. \
-                 Use taxes for direct tax keys or vatPercent/retentionPercent for percentage-based resolution, not both.",
-                i + 1
-            ));
-        }
-
+        // Validate direct tax keys if provided
         let tax_keys = if let Some(ref direct_keys) = item.taxes {
-            // Direct tax key path — validate each key exists
             let mut validated = Vec::with_capacity(direct_keys.len());
             for key in direct_keys {
                 if !taxes.iter().any(|t| t.key.as_deref() == Some(key.as_str())) {
@@ -2111,24 +2062,7 @@ async fn resolve_line_items(
             }
             validated
         } else {
-            // Percentage-based resolution path (existing behavior)
-            let mut keys = Vec::new();
-            if let Some(ref vat) = vat_percent {
-                let key = resolve_tax_key(&taxes, scope, "iva", vat).ok_or_else(|| {
-                    format!("No matching VAT tax key for {}% in scope '{}'", vat, scope)
-                })?;
-                keys.push(key);
-            }
-            if let Some(ref ret) = retention_percent {
-                let key = resolve_tax_key(&taxes, scope, "retention", ret).ok_or_else(|| {
-                    format!(
-                        "No matching retention tax key for {}% in scope '{}'",
-                        ret, scope
-                    )
-                })?;
-                keys.push(key);
-            }
-            keys
+            Vec::new()
         };
 
         result.push(NewDocumentItem {
@@ -2146,30 +2080,6 @@ async fn resolve_line_items(
     }
 
     Ok((result, warnings, accounting_account_id))
-}
-
-fn resolve_tax_key(taxes: &[Tax], scope: &str, group: &str, percent: &str) -> Option<String> {
-    // Direct tax key passthrough: if the value matches an existing key, use it as-is.
-    // This handles composite keys like "p_iva_invsuj" (reverse charge) that have no
-    // numeric amount and can't be resolved by percentage.
-    if let Some(t) = taxes.iter().find(|t| t.key.as_deref() == Some(percent)) {
-        return t.key.clone();
-    }
-
-    // Otherwise, resolve by percentage within the given scope and group.
-    let target: rust_decimal::Decimal = percent.parse().ok()?;
-    taxes
-        .iter()
-        .find(|t| {
-            if t.scope.as_deref() != Some(scope) || t.group.as_deref() != Some(group) {
-                return false;
-            }
-            t.amount
-                .as_deref()
-                .and_then(|a| a.parse::<rust_decimal::Decimal>().ok())
-                .is_some_and(|amount| amount == target)
-        })
-        .and_then(|t| t.key.clone())
 }
 
 async fn resolve_expenses_account(
@@ -2247,176 +2157,7 @@ mod tests {
     use super::*;
     use rust_decimal::Decimal;
 
-    // 14.6: Tax key resolution tests
-    #[test]
-    fn test_tax_key_resolution_iva() {
-        let taxes = vec![
-            Tax {
-                key: Some("p_iva_21".to_string()),
-                name: Some("IVA 21%".to_string()),
-                amount: Some("21".to_string()),
-                scope: Some("purchases".to_string()),
-                group: Some("iva".to_string()),
-                tax_type: Some("percent".to_string()),
-            },
-            Tax {
-                key: Some("s_iva_21".to_string()),
-                name: Some("IVA 21%".to_string()),
-                amount: Some("21".to_string()),
-                scope: Some("sales".to_string()),
-                group: Some("iva".to_string()),
-                tax_type: Some("percent".to_string()),
-            },
-        ];
-        assert_eq!(
-            resolve_tax_key(&taxes, "purchases", "iva", "21"),
-            Some("p_iva_21".to_string())
-        );
-        assert_eq!(
-            resolve_tax_key(&taxes, "sales", "iva", "21"),
-            Some("s_iva_21".to_string())
-        );
-    }
-
-    #[test]
-    fn test_tax_key_resolution_retention() {
-        let taxes = vec![Tax {
-            key: Some("p_ret_15".to_string()),
-            name: Some("Ret 15%".to_string()),
-            amount: Some("15".to_string()),
-            scope: Some("purchases".to_string()),
-            group: Some("retention".to_string()),
-            tax_type: Some("percent".to_string()),
-        }];
-        assert_eq!(
-            resolve_tax_key(&taxes, "purchases", "retention", "15"),
-            Some("p_ret_15".to_string())
-        );
-    }
-
-    #[test]
-    fn test_tax_key_resolution_decimal_match() {
-        let taxes = vec![Tax {
-            key: Some("p_iva_21".to_string()),
-            name: Some("IVA 21%".to_string()),
-            amount: Some("21".to_string()),
-            scope: Some("purchases".to_string()),
-            group: Some("iva".to_string()),
-            tax_type: Some("percent".to_string()),
-        }];
-        assert_eq!(
-            resolve_tax_key(&taxes, "purchases", "iva", "21.0"),
-            Some("p_iva_21".to_string())
-        );
-    }
-
-    #[test]
-    fn test_tax_key_resolution_no_match() {
-        let taxes = vec![Tax {
-            key: Some("p_iva_21".to_string()),
-            name: Some("IVA 21%".to_string()),
-            amount: Some("21".to_string()),
-            scope: Some("purchases".to_string()),
-            group: Some("iva".to_string()),
-            tax_type: Some("percent".to_string()),
-        }];
-        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "10"), None);
-    }
-
-    #[test]
-    fn test_tax_key_resolution_skips_null_key() {
-        let taxes = vec![Tax {
-            key: None, // null key → unusable
-            name: Some("IVA 21%".to_string()),
-            amount: Some("21".to_string()),
-            scope: Some("purchases".to_string()),
-            group: Some("iva".to_string()),
-            tax_type: Some("percent".to_string()),
-        }];
-        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21"), None);
-    }
-
-    #[test]
-    fn test_tax_key_resolution_skips_null_scope() {
-        let taxes = vec![Tax {
-            key: Some("p_iva_21".to_string()),
-            name: Some("IVA 21%".to_string()),
-            amount: Some("21".to_string()),
-            scope: None, // null scope → no match
-            group: Some("iva".to_string()),
-            tax_type: Some("percent".to_string()),
-        }];
-        assert_eq!(resolve_tax_key(&taxes, "purchases", "iva", "21"), None);
-    }
-
-    // Direct tax key passthrough (for composite keys like ISP reverse charge)
-    #[test]
-    fn test_tax_key_direct_passthrough() {
-        let taxes = vec![
-            Tax {
-                key: Some("p_iva_invsuj".to_string()),
-                name: Some("Inv. Suj. Pasivo".to_string()),
-                amount: None,
-                scope: Some("purchases".to_string()),
-                group: Some("iva".to_string()),
-                tax_type: Some("group".to_string()),
-            },
-            Tax {
-                key: Some("p_iva_21".to_string()),
-                name: Some("IVA 21%".to_string()),
-                amount: Some("21".to_string()),
-                scope: Some("purchases".to_string()),
-                group: Some("iva".to_string()),
-                tax_type: Some("percent".to_string()),
-            },
-        ];
-        // Direct key should resolve even though it has no amount
-        assert_eq!(
-            resolve_tax_key(&taxes, "purchases", "iva", "p_iva_invsuj"),
-            Some("p_iva_invsuj".to_string())
-        );
-        // Percentage resolution still works
-        assert_eq!(
-            resolve_tax_key(&taxes, "purchases", "iva", "21"),
-            Some("p_iva_21".to_string())
-        );
-    }
-
-    #[test]
-    fn test_tax_key_direct_passthrough_wrong_scope_still_works() {
-        // Direct key passthrough doesn't filter by scope — the agent is explicit
-        let taxes = vec![Tax {
-            key: Some("p_iva_invsuj".to_string()),
-            name: Some("Inv. Suj. Pasivo".to_string()),
-            amount: None,
-            scope: Some("purchases".to_string()),
-            group: Some("iva".to_string()),
-            tax_type: Some("group".to_string()),
-        }];
-        assert_eq!(
-            resolve_tax_key(&taxes, "sales", "iva", "p_iva_invsuj"),
-            Some("p_iva_invsuj".to_string())
-        );
-    }
-
-    #[test]
-    fn test_tax_key_direct_passthrough_unknown_key() {
-        let taxes = vec![Tax {
-            key: Some("p_iva_21".to_string()),
-            name: Some("IVA 21%".to_string()),
-            amount: Some("21".to_string()),
-            scope: Some("purchases".to_string()),
-            group: Some("iva".to_string()),
-            tax_type: Some("percent".to_string()),
-        }];
-        // Unknown key that doesn't parse as decimal → None
-        assert_eq!(
-            resolve_tax_key(&taxes, "purchases", "iva", "p_iva_nonexistent"),
-            None
-        );
-    }
-
-    // 14.7: Expense account matching tests
+    // 14.6: Expense account matching tests
     #[test]
     fn test_expenses_account_name_match() {
         let accounts = [crate::holded::types::ExpensesAccount {
