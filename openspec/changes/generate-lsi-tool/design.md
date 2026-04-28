@@ -76,7 +76,9 @@ The Holded API provides document listing with date range filtering, contact deta
 
 ## Risks / Trade-offs
 
-- **[Incomplete operation classification]** Auto-detection handles general/export/intra-community but misses special regimes (travel agencies, used goods, gold investment). → Mitigation: Default to `01` (general), which is correct for the vast majority of small business operations. The output includes Holded doc IDs as `Referencia Externa` for manual review.
+- **[Incomplete operation classification]** Auto-detection handles general/export/intra-community but misses special regimes (travel agencies, used goods, gold investment). → Mitigation: Default to `01` (general), which is correct for the vast majority of small business operations. The output includes Holded doc IDs as `Referencia Externa` for manual review. IMPORTANT: Operation codes are **sheet-specific** — code `09` means "travel agency" in EXPEDIDAS but "intra-community acquisitions" in RECIBIDAS. Intra-community sales in EXPEDIDAS use code `01` + Operación Exenta `E5` instead.
+
+- **[BIENES-INVERSIÓN data limitations]** Holded does not provide amortization schedules, prorrata, or regularization data. → Mitigation: Populate only identification/fiscal columns (factura reference, NIF, base imponible, tipo IVA, tipo de bien). Leave amortization (cols J-Q), prorrata (AC-AD, AE-AG), and baja (AH-AI) columns blank. This still provides value by identifying which invoices are investment goods.
 
 - **[Holded API rate limits during PDF download]** 200+ PDFs at rate-limited speed = 40+ seconds minimum. → Mitigation: Use existing rate limiter and retry logic. Progress logged via tracing. Fail-soft on individual failures.
 
