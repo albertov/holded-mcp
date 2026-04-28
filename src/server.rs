@@ -2084,24 +2084,52 @@ async fn resolve_line_items(
             norm
         });
 
-        let mut tax_keys = Vec::new();
+        // Resolve tax keys: direct keys take precedence, but are mutually
+        // exclusive with the percentage-based vatPercent/retentionPercent path.
+        let has_direct_taxes = item.taxes.as_ref().is_some_and(|t| !t.is_empty());
+        let has_percent_taxes = vat_percent.is_some() || retention_percent.is_some();
 
-        if let Some(ref vat) = vat_percent {
-            let key = resolve_tax_key(&taxes, scope, "iva", vat).ok_or_else(|| {
-                format!("No matching VAT tax key for {}% in scope '{}'", vat, scope)
-            })?;
-            tax_keys.push(key);
+        if has_direct_taxes && has_percent_taxes {
+            return Err(format!(
+                "Item {}: taxes and vatPercent/retentionPercent are mutually exclusive. \
+                 Use taxes for direct tax keys or vatPercent/retentionPercent for percentage-based resolution, not both.",
+                i + 1
+            ));
         }
 
-        if let Some(ref ret) = retention_percent {
-            let key = resolve_tax_key(&taxes, scope, "retention", ret).ok_or_else(|| {
-                format!(
-                    "No matching retention tax key for {}% in scope '{}'",
-                    ret, scope
-                )
-            })?;
-            tax_keys.push(key);
-        }
+        let tax_keys = if let Some(ref direct_keys) = item.taxes {
+            // Direct tax key path — validate each key exists
+            let mut validated = Vec::with_capacity(direct_keys.len());
+            for key in direct_keys {
+                if !taxes.iter().any(|t| t.key.as_deref() == Some(key.as_str())) {
+                    return Err(format!(
+                        "Unknown tax key '{}'. Use list_taxes to see available keys.",
+                        key
+                    ));
+                }
+                validated.push(key.clone());
+            }
+            validated
+        } else {
+            // Percentage-based resolution path (existing behavior)
+            let mut keys = Vec::new();
+            if let Some(ref vat) = vat_percent {
+                let key = resolve_tax_key(&taxes, scope, "iva", vat).ok_or_else(|| {
+                    format!("No matching VAT tax key for {}% in scope '{}'", vat, scope)
+                })?;
+                keys.push(key);
+            }
+            if let Some(ref ret) = retention_percent {
+                let key = resolve_tax_key(&taxes, scope, "retention", ret).ok_or_else(|| {
+                    format!(
+                        "No matching retention tax key for {}% in scope '{}'",
+                        ret, scope
+                    )
+                })?;
+                keys.push(key);
+            }
+            keys
+        };
 
         result.push(NewDocumentItem {
             name: item.description.clone(),

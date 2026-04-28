@@ -3322,6 +3322,16 @@ async fn test_update_document_rejects_taxes_and_vat_percent_together() {
         .mount(&server)
         .await;
 
+    // Taxes list — resolve_line_items fetches this before per-item checks
+    Mock::given(method("GET"))
+        .and(path("/api/invoicing/v1/taxes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {"key": "p_iva_21", "name": "IVA 21%", "amount": "21", "scope": "purchases", "group": "iva", "type": "percentage"}
+        ])))
+        .expect(1)
+        .mount(&server)
+        .await;
+
     let result = mcp
         .update_document(Parameters(holded_mcp::tools::composite::UpdateDocumentParams {
             doc_type: "purchase".to_string(),
